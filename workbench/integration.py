@@ -290,6 +290,8 @@ class CollectionSync:
     def _send(self, endpoint, token, path, payload=None):
         if self.transport is request_bridge:
             return request_bridge(endpoint, token, path, payload, pin=self._pin)
+        if payload is None:
+            return self.transport(endpoint, token, path)
         return self.transport(endpoint, token, path, payload)
 
     def _enroll(self, config):
