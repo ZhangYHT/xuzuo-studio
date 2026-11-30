@@ -18,13 +18,54 @@ node publish_bridge/server.cjs --config C:\ServiceConfig\publish-bridge.json
 
 通过TLS反向代理接入时，可以继续使用默认回环HTTP监听，代理保留客户端的 `Authorization: Bearer ...`。在 `allowed_hosts` 指定准确的 `主机:端口`，例如 `sync.example.internal:18768`，在 `allowed_origins` 指定确实需要的浏览器来源。桌面后端客户端无需Origin。服务不开放CORS，未配置TLS时仅允许回环HTTP监听。
 
-此进程使用 `publish_bridge_events`、`publish_bridge_jobs`、`publish_bridge_evidence` 三个自有表及索引，沿用既有 `openStore` 的正常初始化路径。事件、补证与各自入队操作在同一事务中提交，已有worker负责领取、恢复和重试。定时器每5秒调度到期事件，重启继续使用已保存事件和时间。
+启动日志会打印桥接版本与数据格式版本（`Publish bridge <版本> (schema <N>) listening ...`），部署排查时先比对这一行即可确认实际运行的构建。
+
+### 设备自动登记
+
+内网工作站可以在首次连接时自动领取设备编号与凭据，管理员无需逐台填写。在 `config.json` 增加 `enrollment` 段后启用：
+
+```json
+"enrollment": {
+  "enabled": true,
+  "public_endpoint": "https://sync.example.internal:18768",
+  "allowed_networks": ["192.0.2.0/24"],
+  "max_devices": 100,
+  "per_minute": 5
+}
+```
+
+- `allowed_networks` 使用IPv4 CIDR；留空表示不限制来源网络。建议始终填写内网网段。
+- 登记接口 `POST /v1/enrollments` 不接受凭据；成功响应返回 `endpoint`、`device_id` 和只在这一次返回的 `credential`。服务端只保存凭据的SHA-256摘要，文件位于 `private/enrolled-devices.json`。
+- 同一 `machine_id` 重复登记会轮换凭据，便于重装或重置后重新接入；总量受 `max_devices` 限制，同一来源IP受 `per_minute` 限流。
+- 自动登记的设备可以访问采集服务中的全部账号；如需按账号收紧，请改用 `devices` 静态白名单。撤销设备时停止服务，将该设备条目标记为 `"revoked": true` 后重启。
+- 自动登记不等于账号绑定：哪些账号参与采集仍由采集服务自身的账号与开关决定。
+- 内网桥接通常使用自签证书。投稿端首次登记时会固定服务器证书的SHA-256指纹（`tls_pin`），后续请求指纹不符即拒绝；也可通过 `XUZUO_COLLECTION_CA` 指定私有 CA改用标准链验证。更换证书后需清除投稿端的 `tls_pin` 并重新登记。
+
+### 命名与数据兼容
+
+`publish_bridge_events`、`publish_bridge_jobs`、`publish_bridge_evidence` 三个表前缀是**部署兼容约定**：生产数据库里保存着在途事件，表名或列含义变更前必须提供迁移方案并更新本文档与 `version.cjs` 的 `SCHEMA_VERSION`。不要为了改名而改名；确需变更时先在部署环境完成表迁移。
+
+此进程使用上述三个自有表及索引，沿用既有 `openStore` 的正常初始化路径。事件、补证与各自入队操作在同一事务中提交，已有worker负责领取、恢复和重试。定时器每5秒调度到期事件，重启继续使用已保存事件和时间。
 
 运维停止桥接进程不会删除事件、采集任务或现有账号。设备环境变量或TLS文件变更需要重启服务。不要让另一份采集程序打开不同数据库目录，否则事件会进入错误的队列。Windows服务启动和设备凭据分发由部署环境配置。
 
 ## HTTP协议
 
-所有接口均要求有效Bearer凭据；设备仅能列出、通知及查看自己白名单中的账号。另一设备的事件不可读取。
+除设备登记外，所有接口均要求有效Bearer凭据；静态配置设备仅能列出、通知及查看自己白名单中的账号，自动登记设备可以访问采集服务中的全部账号。另一设备的事件不可读取。
+
+`POST /v1/enrollments` 用于内网工作站首次自动登记（需在配置中启用，见"设备自动登记"）：
+
+```json
+{"machine_id": "stable-machine-identifier", "label": "可选设备名称"}
+```
+
+成功返回 `201`：
+
+```json
+{"endpoint":"https://sync.example.internal:18768","device_id":"publish-device-uuid","credential":"仅在本次响应返回的凭据","accounts":null}
+```
+
+错误码：`enrollment_disabled`（未启用）、`enrollment_forbidden`（来源网络不在白名单）、`enrollment_throttled`（限流）、`enrollment_limit`（达到设备上限）、`invalid_enrollment`（`machine_id` 或 `label` 格式无效）。
 
 `GET /v1/accounts` 返回采集服务实际存在且在设备白名单内的账号，包括暂停状态：
 
@@ -130,7 +171,7 @@ node publish_bridge/server.cjs --config C:\ServiceConfig\publish-bridge.json
 ## 本地验证
 
 ```powershell
-node --test --test-isolation=none tests/publish_bridge.test.cjs
+node --test --test-isolation=none tests/publish_bridge.test.cjs tests/publish_bridge_enrollment.test.cjs
 ```
 
 测试使用内存SQLite和项目临时目录，显式虚拟凭据与自造账号，不访问远端、不跑采集、不读取认证。实际部署及设备接入仍需使用者在验收时完成。

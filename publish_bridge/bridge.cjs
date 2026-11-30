@@ -5,12 +5,20 @@ const TERMINAL = new Set(['synced', 'checked']);
 const ACTIVE_TASKS = new Set(['queued', 'retry', 'waiting_login', 'running']);
 const decode = (text, fallback = {}) => { try { return JSON.parse(text); } catch { return fallback; } };
 
-function createPublishBridge({ store, devices, clock = Date.now, retryDelaysMs = [60000, 180000, 600000], visibilityWindowMs = 86400000 } = {}) {
+function createPublishBridge({ store, devices = [], registry, clock = Date.now, retryDelaysMs = [60000, 180000, 600000], visibilityWindowMs = 86400000 } = {}) {
   if (!store?.db?.prepare || typeof store.work?.enqueue !== 'function') throw new BridgeError('需要已打开的采集服务Store', 500, 'configuration_error');
   if (!Array.isArray(retryDelaysMs) || retryDelaysMs.length > 10 || retryDelaysMs.some(value => !Number.isSafeInteger(value) || value < 1) || !Number.isSafeInteger(visibilityWindowMs) || visibilityWindowMs < 1) throw new BridgeError('可见性重查配置无效', 500, 'configuration_error');
-  const { db } = store, scopes = deviceScopes(devices);
+  const { db } = store;
+  // Without an explicit registry the bridge only needs static config scopes;
+  // resolving runtime tokens stays the HTTP layer's job.
+  const scopeMap = devices.length ? deviceScopes(devices) : new Map();
+  const deviceRegistry = registry || { scopes: deviceId => scopeMap.get(deviceId) };
   // Only bridge-owned tables are added. Existing collection jobs and tasks remain
   // owned by store.work; enqueue joins this transaction with in_transaction.
+  // NAMING CONTRACT: publish_bridge_ tables are a deployment compatibility
+  // contract. Deployed databases carry live events; never rename this prefix
+  // without a migration in deployment config and README "命名与数据兼容".
+  // The schema version lives in version.cjs and is printed at startup.
   db.exec(`
     CREATE TABLE IF NOT EXISTS publish_bridge_events(
       event_id TEXT PRIMARY KEY,device_id TEXT NOT NULL,batch_id TEXT NOT NULL,account_sec_uid TEXT NOT NULL,
@@ -35,8 +43,10 @@ function createPublishBridge({ store, devices, clock = Date.now, retryDelaysMs =
     catch (error) { db.exec('ROLLBACK'); throw error; }
   }
   function authorize(deviceId, secUid) {
-    const allowed = scopes.get(deviceId);
-    if (!allowed || secUid && !allowed.has(secUid)) throw new BridgeError('此设备没有对应账号的访问权限', 403, 'account_forbidden');
+    // null means an enrolled LAN device may use every account the collection
+    // service knows; a Set means the static config whitelist applies.
+    const allowed = deviceRegistry.scopes(deviceId);
+    if (allowed === undefined || allowed !== null && secUid && !allowed.has(secUid)) throw new BridgeError('此设备没有对应账号的访问权限', 403, 'account_forbidden');
     return allowed;
   }
   function row(eventId) { return db.prepare('SELECT * FROM publish_bridge_events WHERE event_id=?').get(eventId); }
@@ -93,7 +103,8 @@ function createPublishBridge({ store, devices, clock = Date.now, retryDelaysMs =
   function reconcile(event, allowQueue) {
     if (TERMINAL.has(event.status)) return event;
     const input = { ...decode(event.payload), ...currentEvidence(event) }, now = clock(), target = account(event.account_sec_uid);
-    if (!scopes.get(event.device_id)?.has(event.account_sec_uid)) return update(event, 'needs_attention', '设备账号授权已变更，事件已暂停');
+    const eventScope = deviceRegistry.scopes(event.device_id);
+    if (eventScope === undefined || eventScope !== null && !eventScope.has(event.account_sec_uid)) return update(event, 'needs_attention', '设备账号授权已变更，事件已暂停');
     if (!target) return update(event, 'needs_attention', '对应账号已从采集服务移除');
     if (!target.enabled) return update(event, 'needs_attention', '对应账号已暂停监控，恢复前不会新增采集任务');
     if (now < event.due_at) return update(event, 'waiting_publication', '已保存平台预约时间，尚未到增量检查时间');
@@ -142,7 +153,8 @@ function createPublishBridge({ store, devices, clock = Date.now, retryDelaysMs =
   return {
     accounts(deviceId) {
       const allowed = authorize(deviceId);
-      return { accounts: store.accounts().filter(value => allowed.has(value.sec_uid)).map(({ id, sec_uid, handle, nickname, enabled }) => ({ id, sec_uid, handle, nickname, enabled: Boolean(enabled) })) };
+      const values = allowed === null ? store.accounts() : store.accounts().filter(value => allowed.has(value.sec_uid));
+      return { accounts: values.map(({ id, sec_uid, handle, nickname, enabled }) => ({ id, sec_uid, handle, nickname, enabled: Boolean(enabled) })) };
     },
     submitEvent(deviceId, value) {
       const input = normalizeEvent(value);

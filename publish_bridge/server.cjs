@@ -4,7 +4,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const net = require('node:net');
 const { createPublishBridge } = require('./bridge.cjs');
-const { createBridgeServer, resolveDeviceCredentials } = require('./http.cjs');
+const { createBridgeServer } = require('./http.cjs');
+const { createDeviceRegistry } = require('./registry.cjs');
+const { BRIDGE_VERSION, SCHEMA_VERSION } = require('./version.cjs');
 
 function listenerOptions(config, environment = process.env) {
   const host = config.bind_host ?? '127.0.0.1';
@@ -35,18 +37,23 @@ function start({ configFile, environment = process.env } = {}) {
   const project = environment.WATCH_PROJECT_DIR;
   if (!project || !path.isAbsolute(project)) throw new Error('WATCH_PROJECT_DIR需要指向已部署采集项目的绝对路径');
   const listener = listenerOptions(config, environment);
-  resolveDeviceCredentials(config.devices, environment);
+  const registry = createDeviceRegistry({
+    devices: config.devices || [],
+    environment,
+    stateFile: path.join(__dirname, 'private', 'enrolled-devices.json'),
+    enrollment: config.enrollment || null,
+  });
   const { openStore } = require(path.join(project, 'lib', 'store.cjs'));
   // recoverJobs stays false. Queue recovery and task execution remain exclusively
   // owned by the existing collection worker; this process never claims a job.
   const store = openStore(environment.WATCH_DATA_DIR || path.join(project, 'data'));
   let server;
   try {
-    const bridge = createPublishBridge({ store, devices: config.devices, ...(config.visibility_retry_delays_ms ? { retryDelaysMs: config.visibility_retry_delays_ms } : {}) });
-    server = createBridgeServer({ bridge, devices: config.devices, environment, allowedHosts: config.allowed_hosts || [], allowedOrigins: config.allowed_origins || [], tls: listener.tls });
+    const bridge = createPublishBridge({ store, registry, ...(config.visibility_retry_delays_ms ? { retryDelaysMs: config.visibility_retry_delays_ms } : {}) });
+    server = createBridgeServer({ bridge, registry, allowedHosts: config.allowed_hosts || [], allowedOrigins: config.allowed_origins || [], tls: listener.tls });
     const timer = setInterval(() => { try { bridge.tick(); } catch { console.error('Publish bridge scheduler failed; pending events remain durable.'); } }, 5000);
     timer.unref();
-    server.listen(listener.port, listener.host, () => console.log(`Publish bridge listening on ${listener.tls ? 'https' : 'http'}://${listener.host}:${listener.port}`));
+    server.listen(listener.port, listener.host, () => console.log(`Publish bridge ${BRIDGE_VERSION} (schema ${SCHEMA_VERSION}) listening on ${listener.tls ? 'https' : 'http'}://${listener.host}:${listener.port}`));
     let closing = false;
     const close = () => {
       if (closing) return; closing = true; clearInterval(timer);

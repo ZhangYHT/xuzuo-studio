@@ -3,4 +3,4 @@
 APP_ID = "XuzuoStudio"
 NATIVE_CANDIDATE_ID = "XuzuoStudioNativeCandidate"
 APP_NAME = "序作"
-VERSION = "0.7.0"
+VERSION = "0.7.1"

@@ -253,17 +253,42 @@ class IntegrationTests(unittest.TestCase):
                 data = path.read_bytes()
                 self.assertFalse(FIXTURE_TOKEN.encode() in data or FIXTURE_TOKEN.encode("utf-16-le") in data, "fixture credential reached SQLite or WAL")
 
-    def test_new_devices_default_to_company_bridge_and_wait_for_device_authorization(self):
+    def test_new_devices_default_to_company_bridge_and_enroll_on_first_connection(self):
         config = self.store.state()["integration"]
-        self.assertEqual(config["endpoint"], "https://sync.example.invalid:18768")
+        self.assertEqual(config["endpoint"], "https://192.0.2.20:18768")
         self.assertTrue(config["enabled"])
         self.assertFalse(config["credential_saved"])
         self.assertEqual(config["accounts"], [])
-        with self.assertRaises(DomainError) as unauthorized:
-            self.store.integration.connection()
-        self.assertEqual(unauthorized.exception.code, "bridge_not_configured")
+        issued = {"endpoint": "https://192.0.2.20:18768", "device_id": "enrolled-fixture-device-0001",
+                  "credential": "fixture-enrolled-only-never-real"}
+        with patch("workbench.integration.request_enrollment", return_value=issued) as enroll:
+            enrolled_config, token = self.store.integration.connection()
+        self.assertEqual(token, issued["credential"])
+        self.assertEqual(enrolled_config["device_id"], issued["device_id"])
+        self.assertTrue(enrolled_config["credential_saved"])
+        self.assertIn("enrolled_at", enrolled_config)
+        saved = self.store.state()["integration"]
+        self.assertTrue(saved["credential_saved"])
+        self.assertEqual(saved["device_id"], issued["device_id"])
+        self.assertEqual(len(enroll.call_args_list), 1)
         self.assertFalse(self.bridge.calls)
-        self.assertFalse(self.credentials.values)
+        self.no_persisted_credential()
+
+    def test_manual_device_credentials_skip_auto_enrollment(self):
+        self.configure()
+        with patch("workbench.integration.request_enrollment", side_effect=AssertionError("manual credentials must not enroll")):
+            config, token = self.store.integration.connection()
+        self.assertEqual(config["device_id"], "fixture-device")
+        self.assertEqual(token, FIXTURE_TOKEN)
+
+    def test_enrollment_denied_explains_administrator_action(self):
+        from workbench.integration import request_enrollment as _request_enrollment  # noqa: F401
+        with patch("workbench.integration.request_enrollment",
+                   side_effect=DomainError("采集服务未开启设备自动登记，请由管理员配置设备凭据", "enrollment_failed", 404)):
+            with self.assertRaises(DomainError) as denied:
+                self.store.integration.connection()
+        self.assertEqual(denied.exception.code, "enrollment_failed")
+        self.assertFalse(self.store.state()["integration"]["credential_saved"])
 
     def test_only_untouched_blank_legacy_config_receives_company_defaults(self):
         original = {"endpoint": "", "device_id": "fixture-legacy-device", "enabled": False,
@@ -283,7 +308,7 @@ class IntegrationTests(unittest.TestCase):
                 self.store = Store(self.directory, credentials=self.credentials, bridge_transport=self.bridge)
                 with self.store.connect() as db:
                     actual = self.store.integration.config(db)
-                expected = {**legacy, "endpoint": "https://sync.example.invalid:18768", "enabled": True} if migrate else legacy
+                expected = {**legacy, "endpoint": "https://192.0.2.20:18768", "enabled": True} if migrate else legacy
                 self.assertEqual(actual, expected)
 
     def test_explicit_disabled_default_endpoint_survives_reopening(self):

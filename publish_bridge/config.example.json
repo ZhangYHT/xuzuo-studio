@@ -10,5 +10,12 @@
       "token_env": "PUBLISHER_DEVICE_TOKEN",
       "allowed_account_sec_uids": ["CONFIGURE_ACCOUNT_AT_ACCEPTANCE"]
     }
-  ]
+  ],
+  "enrollment": {
+    "enabled": true,
+    "public_endpoint": "https://sync.example.internal:18768",
+    "allowed_networks": ["192.0.2.0/24"],
+    "max_devices": 100,
+    "per_minute": 5
+  }
 }

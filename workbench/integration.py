@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import os
+import platform
 import re
 import ssl
 import threading
@@ -20,7 +21,8 @@ from workbench.process_owner import owns_process, process_started_us
 from workbench.store import process_alive
 
 
-DEFAULT_COLLECTION_ENDPOINT = "https://sync.example.invalid:18768"
+DEFAULT_COLLECTION_ENDPOINT = "https://192.0.2.20:18768"
+ENROLLMENT_PATH = "/v1/enrollments"
 EVENT_SOURCES = f"""JOIN receipts r ON r.id=o.receipt_id
     LEFT JOIN accounts a ON a.id=o.account_id {RECEIPT_SOURCE_JOINS}"""
 RECYCLED_SOURCE = """CASE
@@ -107,31 +109,87 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         raise DomainError("联动地址发生重定向，请核对配置", "redirect_refused", 409)
 
 
-def request_bridge(endpoint, token, path, payload=None):
-    body = None if payload is None else encoded(payload).encode("utf-8")
-    request = urllib.request.Request(endpoint + path, body, {"Authorization": "Bearer " + token, "Content-Type": "application/json"})
+def _peer_certificate_fingerprint(response):
     try:
-        handlers = [NoRedirect()]
-        ca_file = os.environ.get("XUZUO_COLLECTION_CA", "").strip()
-        if ca_file:
-            context = ssl.create_default_context(cafile=ca_file)
-            handlers.extend([urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context)])
+        der = response.fp.raw._sock.getpeercert(binary_form=True)
+    except (AttributeError, OSError, ValueError):
+        return None
+    return hashlib.sha256(der).hexdigest() if der else None
+
+
+def _bridge_response(endpoint, request, pin=None):
+    ca_file = os.environ.get("XUZUO_COLLECTION_CA", "").strip()
+    context = ssl.create_default_context(cafile=ca_file) if ca_file else ssl.create_default_context()
+    if not ca_file:
+        # LAN bridges use a self-signed certificate. The first enrollment pins its
+        # SHA-256 fingerprint; later requests must present the same certificate.
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+    handlers = [NoRedirect(), urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context)]
+    try:
         with urllib.request.build_opener(*handlers).open(request, timeout=15) as response:
+            fingerprint = None if ca_file else _peer_certificate_fingerprint(response)
+            if not ca_file:
+                if pin and fingerprint != pin:
+                    raise DomainError("采集服务证书与已登记指纹不一致，请联系管理员", "bridge_certificate_mismatch", 409)
+                if not pin and fingerprint is None:
+                    raise DomainError("无法读取采集服务证书指纹", "bridge_certificate_missing", 502)
             raw = response.read(1024 * 1024 + 1)
             if len(raw) > 1024 * 1024:
                 raise DomainError("采集服务响应超过大小限制", "bridge_response_invalid", 502)
             value = json.loads(raw)
             if not isinstance(value, dict):
                 raise ValueError
-            return value
+            return value, fingerprint
     except urllib.error.HTTPError as exc:
         exc.close()
-        messages = {401: "设备访问凭据未被采集服务接受", 403: "设备没有该账号的采集权限", 404: "采集接口或账号不存在", 409: "采集任务存在冲突，请核对联动记录", 422: "采集服务未接受账号或通知内容，请核对绑定"}
-        raise DomainError(messages.get(exc.code, BRIDGE_HTTP_UNAVAILABLE), "bridge_http_error", exc.code if exc.code in {401, 403, 404, 409, 422} else 502) from None
+        raise DomainError("采集服务返回错误", "bridge_http_error", exc.code if exc.code in {401, 403, 404, 409, 422, 429} else 502) from None
     except DomainError:
         raise
     except (urllib.error.URLError, TimeoutError, OSError, ValueError):
         raise DomainError(BRIDGE_NETWORK_UNAVAILABLE, "bridge_unavailable", 503) from None
+
+
+def request_bridge(endpoint, token, path, payload=None, pin=None):
+    body = None if payload is None else encoded(payload).encode("utf-8")
+    request = urllib.request.Request(endpoint + path, body, {"Authorization": "Bearer " + token, "Content-Type": "application/json"})
+    try:
+        value, _fingerprint = _bridge_response(endpoint, request, pin)
+        return value
+    except DomainError as error:
+        if error.code == "bridge_http_error":
+            messages = {401: "设备访问凭据未被采集服务接受", 403: "设备没有该账号的采集权限", 404: "采集接口或账号不存在", 409: "采集任务存在冲突，请核对联动记录", 422: "采集服务未接受账号或通知内容，请核对绑定"}
+            status = error.status if error.status in {401, 403, 404, 409, 422} else 502
+            raise DomainError(messages.get(error.status, BRIDGE_HTTP_UNAVAILABLE), "bridge_http_error", status) from None
+        raise
+
+
+def machine_identity():
+    """Stable per-Windows-install identifier used only for bridge auto-enrollment."""
+    guid = ""
+    try:
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Cryptography") as key:
+            guid = str(winreg.QueryValueEx(key, "MachineGuid")[0])
+    except (OSError, ImportError):
+        guid = platform.node()
+    return hashlib.sha256(("xuzuo-collection:" + guid).encode("utf-8")).hexdigest()[:32]
+
+
+def request_enrollment(endpoint, machine_id):
+    payload = {"machine_id": machine_id, "label": platform.node()[:64] or "workstation"}
+    request = urllib.request.Request(endpoint + ENROLLMENT_PATH, encoded(payload).encode("utf-8"), {"Content-Type": "application/json"})
+    try:
+        return _bridge_response(endpoint, request)
+    except DomainError as error:
+        messages = {403: "采集服务未允许本机自动登记，请联系管理员核对网络白名单",
+                    404: "采集服务未开启设备自动登记，请由管理员配置设备凭据",
+                    429: "设备自动登记过于频繁，请稍后重试",
+                    422: "本机标识未通过采集服务登记校验"}
+        if error.code == "bridge_http_error":
+            raise DomainError(messages.get(error.status, "设备自动登记未完成，请稍后重试"), "enrollment_failed", error.status if error.status in {403, 404, 429, 422} else 502) from None
+        raise
 
 
 class CollectionSync:
@@ -139,6 +197,7 @@ class CollectionSync:
         self.store = store
         self.credentials = credentials or WindowsCredentials()
         self.transport = transport or request_bridge
+        self._pin = None
         self.lock = threading.Lock()
         with store.write() as db:
             db.execute("CREATE TABLE IF NOT EXISTS collection_config(id INTEGER PRIMARY KEY CHECK(id=1),content TEXT NOT NULL)")
@@ -207,8 +266,9 @@ class CollectionSync:
                 config["credential_saved"] = True
             if changed or token:
                 config.pop("checked_at", None)
-            if enabled and not config["credential_saved"]:
-                raise DomainError("启用联动前请保存设备访问凭据", field="token")
+                config.pop("enrolled_at", None)
+            # A saved endpoint may be enrolled on first contact; the credential is
+            # issued by the bridge and stored in Windows Credential Manager.
             config["revision"] = old.get("revision", 0) + 1
             db.execute("UPDATE collection_config SET content=? WHERE id=1", (encoded(config),))
         return {"configured": True}
@@ -216,16 +276,52 @@ class CollectionSync:
     def connection(self):
         with self.store.connect() as db:
             config = self.config(db)
-        if not config["endpoint"] or not config["credential_saved"]:
-            raise DomainError("请先配置采集联动地址和设备凭据", "bridge_not_configured", 409)
-        token = self.credentials.get(self.target(config))
+        if not config["endpoint"]:
+            raise DomainError("请先配置采集联动地址", "bridge_not_configured", 409)
+        token = self.credentials.get(self.target(config)) if config.get("credential_saved") else None
+        if not token:
+            config = self._enroll(config)
+            token = self.credentials.get(self.target(config))
         if not token:
             raise DomainError("本机联动凭据缺失，请重新填写", "credential_missing", 409)
+        self._pin = config.get("tls_pin") if isinstance(config.get("tls_pin"), str) else None
         return config, token
+
+    def _send(self, endpoint, token, path, payload=None):
+        if self.transport is request_bridge:
+            return request_bridge(endpoint, token, path, payload, pin=self._pin)
+        return self.transport(endpoint, token, path, payload)
+
+    def _enroll(self, config):
+        """Register this workstation once and store the issued device credential."""
+        result, fingerprint = request_enrollment(config["endpoint"], machine_identity())
+        previous_pin = config.get("tls_pin")
+        if isinstance(previous_pin, str) and previous_pin and previous_pin != fingerprint:
+            raise DomainError("采集服务证书与已登记指纹不一致，请联系管理员", "bridge_certificate_mismatch", 409)
+        device_id = result.get("device_id")
+        credential = result.get("credential")
+        endpoint = endpoint_url(result.get("endpoint") or config["endpoint"])
+        if (not isinstance(device_id, str) or not 1 <= len(device_id) <= 128
+                or any(character not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_." for character in device_id)):
+            raise DomainError("采集服务返回的设备编号格式有误", "bridge_response_invalid", 502)
+        if not isinstance(credential, str) or not 8 <= len(credential) <= 4096 or re.search(r"[\s\x00-\x1f\x7f]", credential):
+            raise DomainError("采集服务返回的设备凭据格式有误", "bridge_response_invalid", 502)
+        with self.store.write() as db:
+            latest = self.config(db)
+            if latest.get("revision", 0) != config.get("revision", 0):
+                raise DomainError("联动配置已改变，请重新连接", "revision_conflict", 409)
+            latest.update(endpoint=endpoint, device_id=device_id, credential_id=uuid.uuid4().hex,
+                          credential_saved=True, enrolled_at=timestamp(), accounts=[])
+            if fingerprint:
+                latest["tls_pin"] = fingerprint
+            latest.pop("checked_at", None)
+            self.credentials.put(self.target(latest), credential)
+            db.execute("UPDATE collection_config SET content=? WHERE id=1", (encoded(latest),))
+        return latest
 
     def refresh_accounts(self):
         config, token = self.connection()
-        result = self.transport(config["endpoint"], token, "/v1/accounts")
+        result = self._send(config["endpoint"], token, "/v1/accounts")
         accounts = result.get("accounts")
         if not isinstance(accounts, list) or any(not isinstance(item, dict) or not isinstance(item.get("sec_uid"), str) or not item["sec_uid"] for item in accounts):
             raise DomainError("采集服务账号列表格式有误", "bridge_response_invalid", 502)
@@ -604,11 +700,11 @@ class CollectionSync:
                 if row["remote"]:
                     if row["receipt_revision"] > row["evidence_ack_revision"]:
                         evidence = {"schema_version": 1, "receipt_revision": row["receipt_revision"], "publication_ids": self._publication_ids(content)}
-                        result = self.transport(config["endpoint"], token, path + "/evidence", evidence)
+                        result = self._send(config["endpoint"], token, path + "/evidence", evidence)
                     else:
-                        result = self.transport(config["endpoint"], token, path)
+                        result = self._send(config["endpoint"], token, path)
                 else:
-                    result = self.transport(config["endpoint"], token, "/v1/publication-events", payload)
+                    result = self._send(config["endpoint"], token, "/v1/publication-events", payload)
                 public = self._public_result(result, row["id"], token)
                 confirmed = 0
                 if evidence is not None:

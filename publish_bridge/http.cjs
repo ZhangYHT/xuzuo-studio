@@ -2,24 +2,16 @@
 
 const http = require('node:http');
 const https = require('node:https');
-const { timingSafeEqual } = require('node:crypto');
-const { BridgeError, deviceScopes } = require('./contract.cjs');
+const { BridgeError } = require('./contract.cjs');
+const { createDeviceRegistry, credentialsFromEnvironment } = require('./registry.cjs');
 
 function resolveDeviceCredentials(devices, environment) {
-  deviceScopes(devices);
-  const tokens = new Set();
-  return devices.map(device => {
-    if (typeof device.token_env !== 'string' || !/^[A-Z][A-Z0-9_]{0,127}$/.test(device.token_env) || Object.hasOwn(device, 'token')) throw new BridgeError('设备仅能通过token_env指定运行时凭据', 500, 'configuration_error');
-    const token = environment[device.token_env];
-    if (typeof token !== 'string' || !token || /[\s\x00-\x1f\x7f]/.test(token) || token.length > 4096 || tokens.has(token)) throw new BridgeError('设备凭据环境变量缺失、格式无效或被多设备共用', 500, 'configuration_error');
-    tokens.add(token);
-    return { deviceId: device.device_id, token: Buffer.from(token, 'utf8') };
-  });
+  return credentialsFromEnvironment(devices, environment);
 }
 
-function createBridgeServer({ bridge, devices, environment = process.env, allowedHosts = [], allowedOrigins = [], tls = null, logger = () => {} } = {}) {
+function createBridgeServer({ bridge, devices = [], registry, environment = process.env, allowedHosts = [], allowedOrigins = [], tls = null, logger = () => {} } = {}) {
   if (!bridge?.submitEvent || !bridge?.eventStatus || !bridge?.submitEvidence) throw new BridgeError('缺少桥接服务工厂', 500, 'configuration_error');
-  const credentials = resolveDeviceCredentials(devices, environment);
+  const deviceRegistry = registry || createDeviceRegistry({ devices, environment });
   if (!Array.isArray(allowedHosts) || allowedHosts.some(value => {
     const match = typeof value === 'string' && /^([A-Za-z0-9.-]+):(\d{1,5})$/.exec(value);
     return !match || Number(match[2]) < 1 || Number(match[2]) > 65535;
@@ -27,19 +19,20 @@ function createBridgeServer({ bridge, devices, environment = process.env, allowe
   if (!Array.isArray(allowedOrigins) || allowedOrigins.some(value => { try { const url = new URL(value); return !['http:', 'https:'].includes(url.protocol) || url.origin !== value; } catch { return true; } })) throw new BridgeError('allowed_origins需要为明确的HTTP或HTTPS来源', 500, 'configuration_error');
   const configuredHosts = new Set(allowedHosts.map(value => value.toLowerCase())), configuredOrigins = new Set(allowedOrigins);
 
-  function principal(request) {
+  function checkHost(request) {
     const host = request.headers.host;
     const localHosts = new Set([`127.0.0.1:${server.address()?.port}`, `localhost:${server.address()?.port}`]);
     if (typeof host !== 'string' || !localHosts.has(host.toLowerCase()) && !configuredHosts.has(host.toLowerCase())) throw new BridgeError('请求Host未获准', 403, 'host_forbidden');
     const origin = request.headers.origin;
     const scheme = tls ? 'https' : 'http';
     if (request.headers['sec-fetch-site'] === 'cross-site' || origin && origin !== `${scheme}://${host}` && !configuredOrigins.has(origin)) throw new BridgeError('浏览器跨站来源未获准', 403, 'origin_forbidden');
+  }
+  function principal(request) {
     const match = /^Bearer ([^\s\x00-\x1f\x7f]+)$/i.exec(request.headers.authorization || '');
     if (!match) throw new BridgeError('需要有效设备凭据', 401, 'unauthorized');
-    const candidate = Buffer.from(match[1], 'utf8');
-    const found = credentials.find(value => value.token.length === candidate.length && timingSafeEqual(candidate, value.token));
-    if (!found) throw new BridgeError('设备认证失败', 401, 'unauthorized');
-    return found.deviceId;
+    const deviceId = deviceRegistry.authenticate(Buffer.from(match[1], 'utf8'));
+    if (!deviceId) throw new BridgeError('设备认证失败', 401, 'unauthorized');
+    return deviceId;
   }
   async function body(request) {
     if (!/^application\/json(?:\s*;|$)/i.test(request.headers['content-type'] || '')) throw new BridgeError('请求需要JSON内容', 415, 'unsupported_media_type');
@@ -60,8 +53,16 @@ function createBridgeServer({ bridge, devices, environment = process.env, allowe
   }
   const handler = async (request, response) => {
     try {
-      const deviceId = principal(request), address = new URL(request.url, 'http://127.0.0.1');
+      const address = new URL(request.url, 'http://127.0.0.1');
       if (address.search) throw new BridgeError('此接口不接受查询参数');
+      checkHost(request);
+      if (request.method === 'POST' && address.pathname === '/v1/enrollments') {
+        if (!deviceRegistry.enrollmentEnabled) throw new BridgeError('设备自动登记未开启', 404, 'not_found');
+        const input = await body(request);
+        if (!input || typeof input !== 'object' || Array.isArray(input)) throw new BridgeError('JSON内容无效', 400, 'invalid_json');
+        return reply(response, 201, deviceRegistry.enroll(input.machine_id, input.label, request));
+      }
+      const deviceId = principal(request);
       if (request.method === 'GET' && address.pathname === '/v1/accounts') return reply(response, 200, bridge.accounts(deviceId));
       if (request.method === 'POST' && address.pathname === '/v1/publication-events') return reply(response, 202, bridge.submitEvent(deviceId, await body(request)));
       const evidence = /^\/v1\/publication-events\/([A-Za-z0-9][A-Za-z0-9._:-]{0,127})\/evidence$/.exec(address.pathname);

@@ -117,8 +117,8 @@ GET /api/receipts/export 保持原 ZIP 导出。POST /api/v2/exports/preview 接
 - `POST /api/v2/publication-batches`：`{items:[{id,expected_revision}],idempotency_key}`，整批最多500条，逐条校验、锁定确认版本，返回 `{batch_id,items,succeeded,failed}`。成功只表示入队，不表示投稿成功。相同键与参数返回原批次。
 - `POST /api/v2/publication-plans/{id}/start` 使用 `expected_revision:control_revision`，授权目标任务并启用接领。待开始和提交前暂停的任务都可开始，账号身份和预约窗口通过核对后才领取。已有提交记录的任务先进入核对流程。`save-and-queue` 显式传 `start:true` 获得同样授权，省略时保存待开始任务。
 - `POST /api/v2/accounts/{id}/identity`：`{expected_revision,handle,sec_uid?}`。handle为公开抖音号；sec_uid只能选择从采集服务读取的已授权账号。存在未完成计划时禁止修改。冻结的身份进入计划快照，执行器以公开页面身份校验，不能用昵称或本机名称替代。
-- `POST /api/v2/integration/config`：`{endpoint,device_id,enabled,token?}`。HTTPS必需，仅loopback fixture允许HTTP。非空token写入Windows凭据管理器；留空保持原值。更换地址或设备会清除缓存授权范围并要求配置对应凭据，未发送/已接受的历史事件不能静默转投另一目的地。
-- `POST /api/v2/integration/accounts` 读取本设备获授权账号；配置版本变化时拒绝旧请求返回的授权范围。
+- `POST /api/v2/integration/config`：`{endpoint,device_id,enabled,token?}`。HTTPS必需，仅loopback fixture允许HTTP。非空token写入Windows凭据管理器；留空保持原值。未保存凭据时，目标地址会在首次连接时自动登记本机并领取设备凭据（`POST /v1/enrollments`），同时固定服务端证书SHA-256指纹（`tls_pin`）；证书变化会被拒绝并在错误码中返回 `bridge_certificate_mismatch`。更换地址或设备会清除缓存授权范围并要求配置对应凭据，未发送/已接受的历史事件不能静默转投另一目的地。
+- `POST /api/v2/integration/accounts` 读取本设备获授权账号；尚未保存凭据时先自动登记本机再读取。配置版本变化时拒绝旧请求返回的授权范围。
 - `POST /api/v2/integration/events/{id}/retry` 显式重试通知或查询。事件ID、批次和首次发送的内容保持固定。回执首次补全作品链接或保存同一主体的合法修改后，客户端按回执修订向原事件发送独立补证，再查询核对结果。已知主体的替换或清空在回执写入时返回 `409 receipt_target_readonly`。
 
 tasks 另含 `batch_id`、`execution_authorized`、`phase`、`last_error`。执行前事务领取，写入 `execution_attempts`，调用浏览器提交前先事务保存意图，断连后进入 unknown/reconciling。已错过抖音预约窗口的计划转为 expired。平台明确成功提示在同一事务创建 platform 来源回执及采集待发送记录，截图与通知独立补齐。

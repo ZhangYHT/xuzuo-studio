@@ -39,7 +39,9 @@ internal sealed partial class RuntimeSettingsViewModel(WorkspaceClient client) :
         _ => "正在读取运行状态"
     };
 
-    public string CredentialState => Settings?.Collection.CredentialSaved == true ? "凭据已配置" : "待配置设备凭据";
+    public string CredentialState => Settings?.Collection.CredentialSaved == true
+        ? "凭据已配置"
+        : "首次核对连接时自动登记本机；也可粘贴管理员提供的设备凭据";
     public string LastConnection => Settings?.Collection.CheckedAt is { Length: > 0 } checkedAt
         ? $"最近连接 {QueueRow.TimeLabel(checkedAt)} · {Settings.Collection.AccountCount} 个可用账号"
         : "尚未核对联动连接";
@@ -50,7 +52,7 @@ internal sealed partial class RuntimeSettingsViewModel(WorkspaceClient client) :
     public bool CanPause => !Changing && Settings is { DispatchMode: "ready", DispatchEnabled: true };
     public string PreviewButtonLabel => Settings?.PreviewEnabled == true ? "关闭画面采集" : "开启画面采集";
     public bool CanConfigure => !Changing && Settings is not null;
-    public bool CanCheckConnection => !Changing && Settings?.Collection.CredentialSaved == true;
+    public bool CanCheckConnection => !Changing && !string.IsNullOrWhiteSpace(Settings?.Collection.Endpoint);
 
     partial void OnSettingsChanged(RuntimeSettings? value)
     {
