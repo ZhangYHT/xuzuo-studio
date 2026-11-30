@@ -1,0 +1,143 @@
+<Window Classes="dialog" xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Xuzuo.Desktop"
+        x:Class="Xuzuo.Desktop.BatchEditWindow" x:DataType="vm:BatchEditViewModel"
+        Title="批量编辑作品" Width="1060" Height="690" MinWidth="840" MinHeight="510"
+        WindowStartupLocation="CenterOwner">
+  <Window.Styles>
+    <Style Selector="StackPanel#BatchSettings">
+      <Setter Property="Spacing" Value="7" />
+    </Style>
+    <Style Selector="TextBox#BatchBody">
+      <Setter Property="Height" Value="80" />
+    </Style>
+    <Style Selector="Window.short-client StackPanel#BatchSettings">
+      <Setter Property="Spacing" Value="5" />
+    </Style>
+    <Style Selector="Window.short-client TextBox#BatchBody">
+      <Setter Property="Height" Value="54" />
+    </Style>
+  </Window.Styles>
+  <Grid Margin="23,18" RowDefinitions="Auto,*,Auto" RowSpacing="12">
+    <StackPanel Spacing="2">
+      <TextBlock Text="批量编辑作品" Classes="heading" />
+      <TextBlock Text="{Binding ScopeLabel}" Classes="muted" />
+    </StackPanel>
+    <Grid Grid.Row="1" ColumnDefinitions="1.55*,*" ColumnSpacing="14" IsVisible="{Binding Editing}"
+          IsEnabled="{Binding !Changing}">
+      <TabControl SelectedIndex="{Binding TitleMode, Mode=TwoWay}">
+        <TabItem Header="逐行改标题">
+          <ListBox Classes="records" ItemsSource="{Binding Works}" Margin="0,8,0,0"
+                   AutomationProperties.Name="逐行编辑作品标题">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:BatchEditRow">
+                <Grid ColumnDefinitions="*,1.4*" Margin="7,4" ColumnSpacing="10">
+                  <TextBlock Text="{Binding Label}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                             ToolTip.Tip="{Binding Label}" />
+                  <TextBox Grid.Column="1" Text="{Binding Title, Mode=TwoWay}" PlaceholderText="可选标题"
+                           AutomationProperties.Name="{Binding Label}" />
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </TabItem>
+        <TabItem Header="CSV / Excel">
+          <Grid RowDefinitions="Auto,*" RowSpacing="7" Margin="0,8,0,0">
+            <Button Content="选择 CSV 或 XLSX" Click="SelectSheetClicked" HorizontalAlignment="Left" />
+            <ListBox Grid.Row="1" Classes="records" ItemsSource="{Binding SheetRows}"
+                     AutomationProperties.Name="表格行对应作品">
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:BatchEditMappedRow">
+                  <Grid ColumnDefinitions="*,.9*" Margin="7,4" ColumnSpacing="8">
+                    <StackPanel VerticalAlignment="Center" Spacing="2">
+                      <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Label}" />
+                      <TextBlock Text="{Binding Error}" Classes="muted" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <ComboBox Grid.Column="1" ItemsSource="{Binding Choices}" SelectedItem="{Binding SelectedChoice, Mode=TwoWay}"
+                              HorizontalAlignment="Stretch">
+                      <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:BatchEditSheetChoice">
+                          <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
+                        </DataTemplate>
+                      </ComboBox.ItemTemplate>
+                    </ComboBox>
+                  </Grid>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </Grid>
+        </TabItem>
+        <TabItem Header="模板 / 候选">
+          <StackPanel Margin="6,10" Spacing="8">
+            <ComboBox ItemsSource="{Binding GenerationModes}" SelectedIndex="{Binding GenerationMode, Mode=TwoWay}"
+                      HorizontalAlignment="Stretch" AutomationProperties.Name="标题生成方式" />
+            <StackPanel Spacing="7" IsVisible="{Binding !UseCandidates}">
+              <TextBox Text="{Binding Template, Mode=TwoWay}" AutomationProperties.Name="标题模板" />
+              <TextBlock Text="占位符 {原标题}、{序号}、{文件夹}" Classes="muted" />
+              <StackPanel Orientation="Horizontal" Spacing="9">
+                <TextBlock Text="起始序号" VerticalAlignment="Center" />
+                <NumericUpDown Minimum="0" Maximum="1000000" Increment="1" Value="{Binding Sequence, Mode=TwoWay}"
+                               FormatString="0" AutomationProperties.Name="起始序号" />
+              </StackPanel>
+            </StackPanel>
+            <TextBox IsVisible="{Binding UseCandidates}" Text="{Binding Candidates, Mode=TwoWay}" AcceptsReturn="True"
+                     TextWrapping="Wrap" Height="185" PlaceholderText="每行一个候选标题" AutomationProperties.Name="候选标题" />
+          </StackPanel>
+        </TabItem>
+      </TabControl>
+      <Border Grid.Column="1" Classes="panel" Padding="11">
+        <StackPanel x:Name="BatchSettings">
+          <TextBlock Text="本批共用设置" FontWeight="SemiBold" />
+          <ComboBox ItemsSource="{Binding BodyModes}" SelectedIndex="{Binding BodyMode, Mode=TwoWay}" HorizontalAlignment="Stretch"
+                    AutomationProperties.Name="正文操作" />
+          <TextBox x:Name="BatchBody" IsVisible="{Binding HasBodyValue}" Text="{Binding Body, Mode=TwoWay}" AcceptsReturn="True"
+                   TextWrapping="Wrap" PlaceholderText="输入正文" AutomationProperties.Name="正文" />
+          <ComboBox ItemsSource="{Binding TagsModes}" SelectedIndex="{Binding TagsMode, Mode=TwoWay}" HorizontalAlignment="Stretch"
+                    AutomationProperties.Name="话题操作" />
+          <TextBox IsVisible="{Binding HasTagsValue}" Text="{Binding Tags, Mode=TwoWay}"
+                   PlaceholderText="#话题一 #话题二" AutomationProperties.Name="话题" />
+          <ComboBox ItemsSource="{Binding MusicModes}" SelectedIndex="{Binding MusicMode, Mode=TwoWay}" HorizontalAlignment="Stretch"
+                    AutomationProperties.Name="音乐分类操作" />
+          <TextBox IsVisible="{Binding HasMusicValue}" Text="{Binding MusicCategory, Mode=TwoWay}"
+                   PlaceholderText="输入音乐分类" AutomationProperties.Name="音乐分类" />
+          <ComboBox ItemsSource="{Binding PublicationModes}" SelectedIndex="{Binding DateMode, Mode=TwoWay}" HorizontalAlignment="Stretch"
+                    AutomationProperties.Name="公开日期操作" />
+          <CalendarDatePicker IsVisible="{Binding Scheduled}" SelectedDate="{Binding SelectedDay, Mode=TwoWay}"
+                              DisplayDateStart="{Binding FirstDay}" DisplayDateEnd="{Binding LastDay}"
+                              SelectedDateFormat="Custom" CustomDateFormatString="yyyy-MM-dd" PlaceholderText="选择公开日期"
+                              AutomationProperties.Name="抖音公开日期" />
+        </StackPanel>
+      </Border>
+    </Grid>
+    <Grid Grid.Row="1" ColumnDefinitions="*,1.05*" ColumnSpacing="12" IsVisible="{Binding !Editing}">
+      <ListBox Classes="records" ItemsSource="{Binding Displayed}" SelectedItem="{Binding CurrentDisplay, Mode=TwoWay}"
+               AutomationProperties.Name="逐条预览和保存结果">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:BatchEditDisplay">
+            <Grid ColumnDefinitions="*,Auto" Margin="10,7" ColumnSpacing="8">
+              <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Label}" />
+              <TextBlock Grid.Column="1" Text="{Binding Summary}" Classes="muted" />
+            </Grid>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+      <Border Grid.Column="1" Classes="panel" Padding="11">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <TextBlock Text="{Binding CurrentDisplay.Detail}" TextWrapping="Wrap" />
+        </ScrollViewer>
+      </Border>
+    </Grid>
+    <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="10">
+      <TextBlock Text="{Binding Message}" ToolTip.Tip="{Binding Message}" Classes="muted" TextWrapping="Wrap"
+                 MaxLines="2" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+        <Button Content="返回编辑" Command="{Binding BackCommand}" IsVisible="{Binding Reviewing}" IsEnabled="{Binding CanBack}" />
+        <Button Content="关闭" Command="{Binding DismissCommand}" IsEnabled="{Binding !Changing}" />
+        <Button Content="预览改动" Classes="primary" Command="{Binding PreviewCommand}" IsVisible="{Binding Editing}"
+                IsEnabled="{Binding !Changing}" />
+        <Button Content="{Binding ApplyLabel}" Classes="primary" Command="{Binding ApplyCommand}"
+                IsVisible="{Binding Reviewing}" IsEnabled="{Binding CanApply}" />
+      </StackPanel>
+    </Grid>
+  </Grid>
+</Window>

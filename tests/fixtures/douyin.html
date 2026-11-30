@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><title>虚构投稿页面</title>
+<style>[hidden]{display:none!important}body{font:16px sans-serif}label{display:block;margin:12px}input,button,[contenteditable]{padding:10px}dialog{position:fixed;top:100px;display:block;border:1px solid #888;background:white}.music-item{padding:12px}[role=status]{position:fixed;top:10px;right:10px;background:#efe;padding:20px}</style>
+<header data-testid="current-account"><a id="own-profile" href="https://www.douyin.com/user/fixture_sec_uid">虚构测试账号</a><span id="handle">抖音号：fixture_handle</span></header>
+<button id="login" hidden>扫码登录</button>
+<main><a href="https://www.douyin.com/user/another_uid">无关账号链接</a>
+<input type="file" id="upload" aria-label="上传图文" accept="image/png,image/jpeg" multiple>
+<div class="info-fixture" id="image-completion" hidden></div>
+<div class="long-card-fixture" id="video-completion" hidden><button>重新上传</button></div>
+<section id="editor" hidden>
+<label>作品标题<input data-testid="platform-title" placeholder="添加作品标题" maxlength="20"></label>
+<div data-testid="caption" role="textbox" aria-label="作品描述" contenteditable="true" data-placeholder="添加作品描述"></div>
+<button data-testid="music-open">选择音乐</button><div data-testid="selected-music"></div>
+<label><input type="radio" name="when" value="immediate" checked>立即发布</label>
+<label><input type="radio" name="when" value="scheduled">定时发布</label>
+<label id="date-field" hidden>发布时间<input data-testid="publish-datetime" type="datetime-local"></label>
+<button data-testid="publish-submit">发布</button>
+</section>
+<div id="music-dialog" role="dialog" data-testid="music-dialog" aria-label="选择音乐" hidden>
+<button role="tab" aria-selected="true">推荐</button><button role="tab" aria-selected="false">卡点</button><button role="tab" aria-selected="false">空分类</button>
+<input type="search" placeholder="搜索音乐">
+<div id="tracks"></div>
+</div>
+</main>
+<script>
+const scenario=location.pathname.split('/')[1],video=new URL(location.href).searchParams.get('default-tab')==='1';
+const $=q=>document.querySelector(q);
+const state={kind:video?'video':'image',files:[],category:'推荐',music:'',caption:'',title:'',when:'immediate',at:'',clicks:0};
+state.shortTitleFocus = 0;
+$('[data-testid=platform-title]').addEventListener('focus', () => state.shortTitleFocus++);
+if(video){$('#upload').accept='video/mp4';$('#upload').removeAttribute('multiple');$('#upload').setAttribute('aria-label','上传视频');}
+if(scenario==='login'){document.querySelector('header').hidden=true;$('#login').hidden=false;}
+if(scenario==='wrong-identity'){$('#own-profile').href='https://www.douyin.com/user/wrong_uid';$('#handle').textContent='抖音号：wrong_handle';}
+if(scenario==='stale-toast'){const el=document.createElement('div');el.role='status';el.textContent='发布成功';document.body.append(el);}
+$('#upload').onchange=()=>{state.files=[...$('#upload').files].map(file=>file.name);$('#editor').hidden=false;if(video){$('#video-completion').hidden=false;}else{$('#image-completion').hidden=false;$('#image-completion').textContent=`已添加${state.files.length}张图片`;}};
+function tracks(){
+  const name=state.category==='卡点'?'Fixture Beat':'Fixture Recommendation';
+  $('#tracks').innerHTML=(scenario==='missing-music'||state.category==='空分类')?'':`<div class="music-item" data-testid="music-track"><h3 data-testid="music-title">${name}</h3><button>使用</button></div>`;
+  const use=$('#tracks button');if(use)use.onclick=()=>{state.music=name;$('#music-dialog').hidden=true;$('[data-testid=selected-music]').textContent=scenario==='wrong-music'?'Different Track':name;};
+}
+$('[data-testid=music-open]').onclick=()=>{$('#music-dialog').hidden=false;tracks();};
+for(const tab of document.querySelectorAll('[role=tab]'))tab.onclick=()=>{state.category=tab.textContent;for(const other of document.querySelectorAll('[role=tab]'))other.setAttribute('aria-selected',String(other===tab));tracks();};
+for(const radio of document.querySelectorAll('[name=when]'))radio.onchange=()=>{state.when=radio.value;$('#date-field').hidden=radio.value!=='scheduled';};
+$('[data-testid=publish-submit]').onclick=async()=>{
+ state.caption=$('[data-testid=caption]').innerText;state.title=$('[data-testid=platform-title]').value;state.at=$('[data-testid=publish-datetime]').value;state.clicks++;
+ await fetch('/events',{method:'POST',body:JSON.stringify(state)});
+ if(scenario==='disconnected'){location.href='about:blank';return;}
+ const toast=document.createElement('div');toast.role='status';toast.textContent='发布成功';document.body.append(toast);
+ const old=document.createElement('a');old.href='https://www.douyin.com/note/999';old.textContent='上一条旧作品';document.querySelector('main').append(old);
+ if(scenario==='transient')setTimeout(()=>{toast.remove();location.href='/manage';},30);
+};
+</script></html>

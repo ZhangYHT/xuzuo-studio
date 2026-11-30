@@ -1,0 +1,14 @@
+{
+  "bind_host": "127.0.0.1",
+  "port": 18768,
+  "allowed_hosts": ["sync.example.internal:18768"],
+  "allowed_origins": ["https://sync.example.internal:18768"],
+  "visibility_retry_delays_ms": [60000, 180000, 600000],
+  "devices": [
+    {
+      "device_id": "configure-device-at-acceptance",
+      "token_env": "PUBLISHER_DEVICE_TOKEN",
+      "allowed_account_sec_uids": ["CONFIGURE_ACCOUNT_AT_ACCEPTANCE"]
+    }
+  ]
+}

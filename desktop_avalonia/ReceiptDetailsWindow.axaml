@@ -1,0 +1,103 @@
+<Window Classes="dialog" xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Xuzuo.Desktop"
+        x:Class="Xuzuo.Desktop.ReceiptDetailsWindow" x:DataType="vm:ReceiptDetailsViewModel"
+        Title="{Binding WindowTitle}" Width="826" Height="565" MinWidth="675" MinHeight="500"
+        WindowStartupLocation="CenterOwner" Classes.link-controls="{Binding HasLinkControls}">
+  <Window.Styles>
+    <Style Selector="vm|WorkAssetsView">
+      <Setter Property="PreviewHeight" Value="190" />
+    </Style>
+    <Style Selector="Window.short-client.link-controls vm|WorkAssetsView">
+      <Setter Property="PreviewHeight" Value="126" />
+    </Style>
+  </Window.Styles>
+  <Grid Margin="22,18" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="12">
+    <TextBlock Text="{Binding Title}" Classes="heading" MaxLines="2" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+               ToolTip.Tip="{Binding Title}" />
+    <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
+      <TextBlock Text="{Binding Account}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Account}" />
+      <TextBlock Grid.Column="1" Text="{Binding Kind}" />
+      <TextBlock Grid.Column="2" Text="{Binding SubmissionStatus}" FontWeight="SemiBold" />
+    </Grid>
+    <Grid Grid.Row="2" ColumnDefinitions="*,*" ColumnSpacing="18">
+      <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,*,Auto" RowSpacing="7">
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+          <TextBlock Text="{Binding TimeLabel}" Classes="muted" />
+          <TextBlock Grid.Column="1" Text="{Binding SubmissionTime}" />
+        </Grid>
+        <Grid Grid.Row="1" ColumnDefinitions="Auto,*" ColumnSpacing="10" IsVisible="{Binding HasExpectedPublicAt}">
+          <TextBlock Text="预计公开时间" Classes="muted" />
+          <TextBlock Grid.Column="1" Text="{Binding ExpectedPublicAt}" />
+        </Grid>
+        <Grid Grid.Row="2" ColumnDefinitions="Auto,*" ColumnSpacing="10">
+          <TextBlock Text="分类目录" Classes="muted" />
+          <TextBlock Grid.Column="1" Text="{Binding Directory}" ToolTip.Tip="{Binding Directory}"
+                     TextTrimming="CharacterEllipsis" />
+        </Grid>
+        <Grid Grid.Row="3" ColumnDefinitions="Auto,*" ColumnSpacing="10" IsVisible="{Binding HasDifferentOriginalDirectory}">
+          <TextBlock Text="投稿时目录" Classes="muted" />
+          <TextBlock Grid.Column="1" Text="{Binding OriginalDirectory}" ToolTip.Tip="{Binding OriginalDirectory}"
+                     TextTrimming="CharacterEllipsis" />
+        </Grid>
+        <StackPanel Grid.Row="4" Spacing="7">
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" IsVisible="{Binding HasHistoricalStatus}">
+            <TextBlock Text="历史登记状态" Classes="muted" />
+            <TextBlock Grid.Column="1" Text="{Binding HistoricalStatus}" AutomationProperties.Name="{Binding HistoricalStatusAccessibilityName}" />
+          </Grid>
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" IsVisible="{Binding HasCollectionStatus}">
+            <TextBlock Text="采集联动" Classes="muted" />
+            <TextBlock Grid.Column="1" Text="{Binding CollectionStatus}" ToolTip.Tip="{Binding CollectionMessage}"
+                       AutomationProperties.Name="{Binding CollectionAccessibilityName}" TextTrimming="CharacterEllipsis" />
+          </Grid>
+        </StackPanel>
+        <TextBlock Grid.Row="5" Text="作品描述" />
+        <TextBox Grid.Row="6" Text="{Binding Description, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" />
+        <TextBlock Grid.Row="7" Text="{Binding Topics}" ToolTip.Tip="{Binding Topics}" MaxLines="2"
+                   TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
+      </Grid>
+      <Grid Grid.Column="1" RowDefinitions="*,Auto" RowSpacing="7">
+        <TabControl SelectedIndex="{Binding EvidenceIndex, Mode=OneWay}">
+          <TabItem Header="{Binding ScreenshotTab}">
+            <vm:WorkAssetsView DataContext="{Binding Screenshots}" />
+          </TabItem>
+          <TabItem Header="{Binding OriginalTab}">
+            <vm:WorkAssetsView DataContext="{Binding Originals}" />
+          </TabItem>
+        </TabControl>
+        <TextBlock Grid.Row="1" Text="{Binding CaptureStatus}" ToolTip.Tip="{Binding CaptureStatus}"
+                   TextTrimming="CharacterEllipsis" Classes="muted" />
+      </Grid>
+    </Grid>
+    <Grid Grid.Row="3" RowDefinitions="Auto,Auto" RowSpacing="8">
+      <StackPanel IsVisible="{Binding EditingLink}" Spacing="5">
+        <TextBlock Text="请从此账号已公开的对应抖音作品页面复制完整链接。保存后可查看截图和采集的核对进度。"
+                   TextWrapping="Wrap" Classes="muted" />
+        <TextBox x:Name="WorkLinkInput" Text="{Binding LinkText, Mode=TwoWay}" MaxLength="2000"
+                 PlaceholderText="https://www.douyin.com/…" AutomationProperties.Name="作品链接"
+                 IsEnabled="{Binding CanClose}" />
+      </StackPanel>
+      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" IsVisible="{Binding HasRecordedPublicationUrl}">
+        <TextBlock Text="已登记作品链接" Classes="muted" VerticalAlignment="Center" />
+        <TextBox Grid.Column="1" x:Name="RecordedWorkLink" Text="{Binding RecordedPublicationUrl, Mode=OneWay}"
+                 IsReadOnly="True" AutomationProperties.Name="已登记作品链接"
+                 ToolTip.Tip="选择链接后按 Ctrl+C 复制" />
+      </Grid>
+      <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="10">
+        <TextBlock Text="{Binding LinkMessage}" IsVisible="{Binding HasLinkMessage}" TextWrapping="Wrap"
+                   AutomationProperties.LiveSetting="Polite" VerticalAlignment="Center" />
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+          <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding CanSupplyLink}">
+            <Button Content="补充作品链接" Command="{Binding EditLinkCommand}" Click="FocusLinkInput"
+                    IsVisible="{Binding !EditingLink}" />
+            <Button Content="取消补录" Command="{Binding CancelLinkCommand}" IsEnabled="{Binding CanClose}"
+                    IsVisible="{Binding EditingLink}" />
+            <Button Content="保存链接" Command="{Binding SaveLinkCommand}" Classes="primary"
+                    IsVisible="{Binding EditingLink}" />
+          </StackPanel>
+          <Button Content="关闭" IsEnabled="{Binding CanClose}" Click="CloseClicked" />
+        </StackPanel>
+      </Grid>
+    </Grid>
+  </Grid>
+</Window>

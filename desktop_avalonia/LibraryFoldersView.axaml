@@ -1,0 +1,35 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Xuzuo.Desktop"
+             x:Class="Xuzuo.Desktop.LibraryFoldersView" x:DataType="vm:LibraryFoldersViewModel">
+  <Grid RowDefinitions="Auto,*" RowSpacing="7">
+    <Button Content="{Binding VisibilityCaption}" Command="{Binding ToggleVisibilityCommand}" Classes="small"
+            IsVisible="{Binding ShowVisibilityButton}" HorizontalAlignment="Left" />
+    <Border Grid.Row="1" IsVisible="{Binding ShowFolders}" Classes="folderPane" Width="208">
+      <Grid RowDefinitions="*,Auto,Auto,Auto" RowSpacing="6">
+        <TreeView ItemsSource="{Binding Roots}" SelectedItem="{Binding Selected, Mode=TwoWay}"
+                  AutomationProperties.Name="文件夹目录"
+                  ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+          <TreeView.Styles>
+            <Style Selector="TreeViewItem" x:DataType="vm:LibraryFolderNode">
+              <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
+            </Style>
+          </TreeView.Styles>
+          <TreeView.ItemTemplate>
+            <TreeDataTemplate x:DataType="vm:LibraryFolderNode" ItemsSource="{Binding Children}">
+              <TextBlock Text="{Binding Name}" ToolTip.Tip="{Binding Breadcrumb}" TextTrimming="CharacterEllipsis" />
+            </TreeDataTemplate>
+          </TreeView.ItemTemplate>
+        </TreeView>
+        <CheckBox Grid.Row="1" Content="包含子文件夹" IsChecked="{Binding IncludeDescendants, Mode=TwoWay}" FontSize="11.5" />
+        <WrapPanel Grid.Row="2" IsVisible="{Binding CanManage}" Orientation="Horizontal" ItemSpacing="6" LineSpacing="6">
+          <Button Classes="small" Content="新建" IsEnabled="{Binding CanCreate}" Click="CreateClicked" />
+          <Button Classes="small" Content="重命名" IsEnabled="{Binding CanEdit}" Click="RenameClicked" />
+          <Button Classes="small" Content="回收" IsEnabled="{Binding CanEdit}" Click="RecycleClicked" />
+        </WrapPanel>
+        <TextBlock Grid.Row="3" Text="{Binding Message}" IsVisible="{Binding HasMessage}" Classes="caption"
+                   TextWrapping="Wrap" />
+      </Grid>
+    </Border>
+  </Grid>
+</UserControl>

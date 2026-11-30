@@ -1,0 +1,184 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Xuzuo.Desktop" x:Class="Xuzuo.Desktop.RuntimeSettingsView" x:DataType="vm:RuntimeSettingsViewModel">
+  <TabControl x:Name="SettingsTabs" SelectionChanged="SettingsTabChanged">
+    <TabItem Header="运行设置">
+      <StackPanel Spacing="12" Margin="0,8,0,0">
+    <Border Classes="panel" Padding="14">
+      <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="6">
+        <TextBlock Text="投稿执行" Classes="subheading" />
+        <TextBlock Grid.Row="1" Text="{Binding ExecutorState}" Classes="muted" TextWrapping="Wrap" />
+        <StackPanel Grid.Column="1" Grid.RowSpan="2" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+          <Button Content="{Binding PreviewButtonLabel}" Command="{Binding TogglePreviewCommand}" IsEnabled="{Binding CanConfigure}" />
+          <Button Content="暂停接领" Command="{Binding PauseClaimingCommand}" IsEnabled="{Binding CanPause}" />
+        </StackPanel>
+      </Grid>
+    </Border>
+    <Border Classes="panel" Padding="14">
+      <StackPanel Spacing="8">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+          <TextBlock Text="采集联动" Classes="subheading" VerticalAlignment="Center" />
+          <CheckBox Grid.Column="1" Content="启用联动" IsChecked="{Binding CollectionEnabled, Mode=TwoWay}" IsEnabled="{Binding CanConfigure}" />
+        </Grid>
+        <Grid ColumnDefinitions="2*,*" ColumnSpacing="9" RowDefinitions="Auto,Auto" RowSpacing="4" IsEnabled="{Binding CanConfigure}">
+          <TextBlock Text="服务地址" />
+          <TextBlock Grid.Column="1" Text="设备编号" />
+          <TextBox Grid.Row="1" Text="{Binding Endpoint, Mode=TwoWay}" PlaceholderText="HTTPS 内网地址" />
+          <TextBox Grid.Column="1" Grid.Row="1" Text="{Binding DeviceId, Mode=TwoWay}" />
+        </Grid>
+        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="7" RowDefinitions="Auto,Auto" RowSpacing="4">
+          <TextBlock Text="设备凭据" />
+          <TextBox Grid.Row="1" x:Name="DeviceCredential" PasswordChar="●" PlaceholderText="填写新凭据以替换" IsEnabled="{Binding CanConfigure}" />
+          <Button Grid.Column="1" Grid.Row="1" Content="保存配置" Classes="primary" Click="SaveClicked" IsEnabled="{Binding CanConfigure}" />
+          <Button Grid.Column="2" Grid.Row="1" Content="核对连接" Command="{Binding CheckCollectionCommand}" IsEnabled="{Binding CanCheckConnection}" />
+        </Grid>
+        <TextBlock Text="{Binding CredentialState}" Classes="muted" />
+        <TextBlock Text="{Binding LastConnection}" Classes="muted" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding CollectionProgress}" Classes="muted" TextWrapping="Wrap" />
+      </StackPanel>
+    </Border>
+    <TextBlock Text="{Binding RuntimeErrors}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+    <TextBlock Text="{Binding Message}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+      </StackPanel>
+    </TabItem>
+    <TabItem Header="采集通知">
+      <Grid x:DataType="vm:CollectionNotificationsViewModel" DataContext="{Binding Notifications}"
+            RowDefinitions="Auto,*,Auto,Auto" RowSpacing="8" Margin="0,8,0,0">
+        <Grid ColumnDefinitions="2*,1.15*,*,1.15*" ColumnSpacing="9" Margin="12,0">
+          <TextBlock Text="作品" Classes="muted" />
+          <TextBlock Grid.Column="1" Text="账号" Classes="muted" />
+          <TextBlock Grid.Column="2" Text="采集状态" Classes="muted" />
+          <TextBlock Grid.Column="3" Text="更新时间" Classes="muted" />
+        </Grid>
+        <ListBox Grid.Row="1" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="采集通知">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:CollectionNotification">
+              <Grid ColumnDefinitions="2*,1.15*,*,1.15*" ColumnSpacing="9" ToolTip.Tip="{Binding Detail}">
+                <TextBlock Text="{Binding WorkLabel}" TextTrimming="CharacterEllipsis" />
+                <TextBlock Grid.Column="1" Text="{Binding AccountName}" TextTrimming="CharacterEllipsis" />
+                <TextBlock Grid.Column="2" Text="{Binding StateLabel}" TextTrimming="CharacterEllipsis" />
+                <TextBlock Grid.Column="3" Text="{Binding Updated}" TextTrimming="CharacterEllipsis" />
+              </Grid>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+        <TextBlock Grid.Row="2" Text="{Binding Selected.Detail}" ToolTip.Tip="{Binding Selected.Detail}"
+                   TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" Classes="muted" />
+        <Grid Grid.Row="3" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="9">
+          <StackPanel Orientation="Horizontal" Spacing="7">
+            <Button Content="重试所选" Command="{Binding RetryCommand}" />
+            <Button Content="刷新" Command="{Binding RefreshCommand}" />
+          </StackPanel>
+          <TextBlock Grid.Column="1" Text="{Binding Message}" ToolTip.Tip="{Binding Message}"
+                     VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="7">
+            <TextBlock Text="{Binding Range}" VerticalAlignment="Center" Classes="muted" />
+            <Button Content="上一页" Command="{Binding PreviousCommand}" />
+            <Button Content="下一页" Command="{Binding NextCommand}" />
+          </StackPanel>
+        </Grid>
+      </Grid>
+    </TabItem>
+    <TabItem Header="历史保留">
+      <Grid x:DataType="vm:StorageRetentionViewModel" DataContext="{Binding Retention}"
+            RowDefinitions="*,Auto" RowSpacing="8" Margin="0,8,0,0">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <ItemsControl ItemsSource="{Binding Rules}" IsEnabled="{Binding CanEdit}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:RetentionRule">
+                <Border Classes="panel" Margin="0,0,0,6" Padding="12,5">
+                  <Grid ColumnDefinitions="*,Auto,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8">
+                    <CheckBox Content="{Binding Label}" IsChecked="{Binding Enabled, Mode=TwoWay}" />
+                    <TextBox Grid.Column="1" Width="66" Text="{Binding Days, Mode=TwoWay}"
+                             AutomationProperties.Name="{Binding Label, StringFormat='{}{0}保留天数'}" />
+                    <TextBlock Grid.Column="2" Text="天" VerticalAlignment="Center" />
+                    <TextBlock Grid.Row="1" Grid.ColumnSpan="3" Text="{Binding Description}" Classes="muted" TextWrapping="Wrap" />
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+        <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+          <TextBlock Text="{Binding Message}" TextWrapping="Wrap" VerticalAlignment="Center" />
+          <Button Grid.Column="1" Content="保存保留设置" Classes="primary" Click="SaveRetentionClicked" IsEnabled="{Binding CanEdit}" />
+        </Grid>
+      </Grid>
+    </TabItem>
+    <TabItem Header="软件更新">
+      <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+        <StackPanel x:DataType="vm:ReleaseUpdatesViewModel" DataContext="{Binding Updates}"
+                    Spacing="10" Margin="0,10,0,0">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <TextBlock Text="当前版本" VerticalAlignment="Center" Classes="muted" />
+            <TextBlock x:Name="InstalledReleaseVersion" Text="{Binding CurrentVersion}" VerticalAlignment="Center" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button x:Name="CheckForUpdates" Content="检查更新" Classes="primary" Command="{Binding CheckCommand}" />
+            <Button Content="取消" Command="{Binding CancelCommand}" IsVisible="{Binding Busy}" />
+          </StackPanel>
+          <TextBlock Text="{Binding UpdateVersion}" IsVisible="{Binding HasUpdate}" TextWrapping="Wrap" />
+          <WrapPanel IsVisible="{Binding HasUpdate}">
+            <Button Content="下载安装包" Click="DownloadUpdateClicked" IsEnabled="{Binding CanDownload}" Margin="0,0,8,0" />
+            <Button Content="在 GitHub 查看" Click="OpenReleaseNotesClicked" />
+          </WrapPanel>
+          <SelectableTextBlock Text="{Binding Message}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+          <Border Classes="panel" Padding="12,10" IsVisible="{Binding HasUpdate}">
+            <StackPanel Spacing="6">
+              <TextBlock Text="更新日志" FontWeight="SemiBold" />
+              <SelectableTextBlock x:Name="UpdateReleaseNotes" Text="{Binding ReleaseNotes}" TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+    </TabItem>
+    <TabItem Header="发布间隔">
+      <StackPanel Margin="0,8,0,0" Spacing="8">
+        <Border Classes="panel" Padding="14" IsEnabled="{Binding CanConfigure}">
+          <StackPanel Spacing="6">
+            <CheckBox Content="两篇作品之间额外等待" IsChecked="{Binding PostDelayEnabled, Mode=TwoWay}" />
+            <TextBlock Classes="muted" TextWrapping="Wrap" Text="开启后，每篇结束时在设定范围内随机等待。关闭后，当前等待立即结束，稿件仍按顺序执行。" />
+            <WrapPanel>
+              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" IsEnabled="{Binding PostDelayEnabled}">
+                <TextBlock Text="最短（秒）" VerticalAlignment="Center" />
+                <NumericUpDown Value="{Binding MinimumDelay, Mode=TwoWay}" Minimum="0" Maximum="3600" Increment="1" Width="100" />
+                <TextBlock Text="最长（秒）" VerticalAlignment="Center" />
+                <NumericUpDown Value="{Binding MaximumDelay, Mode=TwoWay}" Minimum="0" Maximum="3600" Increment="1" Width="100" />
+              </StackPanel>
+              <Button Content="保存作品间隔" Margin="8,0,0,0" Command="{Binding SavePostDelayCommand}" />
+            </WrapPanel>
+          </StackPanel>
+        </Border>
+        <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
+      </StackPanel>
+    </TabItem>
+    <TabItem Header="界面">
+      <StackPanel Margin="0,8,0,0" Spacing="12">
+        <Border Classes="card">
+          <StackPanel Spacing="10">
+            <TextBlock Classes="title" Text="外观" />
+            <TextBlock Classes="muted" TextWrapping="Wrap"
+                       Text="跟随系统会使用 Windows 的浅色/深色设置。切换立即生效，不需要重启。" />
+            <StackPanel Orientation="Horizontal" Spacing="14">
+              <RadioButton x:Name="ThemeSystem" Content="跟随系统" GroupName="theme" Tag="0" Click="ThemeClicked" />
+              <RadioButton x:Name="ThemeLight" Content="浅色" GroupName="theme" Tag="1" Click="ThemeClicked" />
+              <RadioButton x:Name="ThemeDark" Content="深色" GroupName="theme" Tag="2" Click="ThemeClicked" />
+            </StackPanel>
+          </StackPanel>
+        </Border>
+        <Border Classes="card">
+          <StackPanel Spacing="10">
+            <TextBlock Classes="title" Text="密度" />
+            <TextBlock Classes="muted" TextWrapping="Wrap"
+                       Text="窗口较矮时选择紧凑，可以在同一屏里放下更多列表内容。" />
+            <StackPanel Orientation="Horizontal" Spacing="14">
+              <RadioButton x:Name="DensityCompact" Content="紧凑" GroupName="density" Tag="0" Click="DensityClicked" />
+              <RadioButton x:Name="DensityComfortable" Content="默认" GroupName="density" Tag="1" Click="DensityClicked" />
+              <RadioButton x:Name="DensitySpacious" Content="宽松" GroupName="density" Tag="2" Click="DensityClicked" />
+            </StackPanel>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </TabItem>
+  </TabControl>
+</UserControl>

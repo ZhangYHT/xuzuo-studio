@@ -1,0 +1,30 @@
+<Window Classes="dialog" xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Xuzuo.Desktop"
+        x:Class="Xuzuo.Desktop.AccountLoginWindow" x:DataType="vm:AccountLoginViewModel"
+        Title="添加抖音账号" Width="620" SizeToContent="Height" CanResize="False" WindowStartupLocation="CenterOwner">
+  <Grid Margin="24,19" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="13">
+    <TextBlock Text="添加抖音账号" Classes="subheading" />
+    <TextBlock Grid.Row="1" Text="{Binding Instructions}" TextWrapping="Wrap" />
+    <Border Grid.Row="2" Classes="panel" Padding="13,9">
+      <Grid RowDefinitions="Auto,Auto,Auto" ColumnDefinitions="70,*" RowSpacing="8" ColumnSpacing="8">
+        <TextBlock Text="昵称" Classes="muted" />
+        <TextBlock Grid.Column="1" Text="{Binding Nickname}" TextWrapping="Wrap" />
+        <TextBlock Grid.Row="1" Text="抖音号" Classes="muted" />
+        <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Handle}" TextWrapping="Wrap" />
+        <ProgressBar Grid.Row="2" Grid.ColumnSpan="2" Height="3" IsIndeterminate="True" IsVisible="{Binding Waiting}" />
+      </Grid>
+    </Border>
+    <StackPanel Grid.Row="3" Spacing="5">
+      <TextBlock Text="{Binding Error}" TextWrapping="Wrap" />
+      <TextBlock Text="相同抖音号已在回收站，请在那里恢复已有账号。"
+                 IsVisible="{Binding ExistingAccountRecycled}" TextWrapping="Wrap" />
+    </StackPanel>
+    <WrapPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" ItemSpacing="8" LineSpacing="5">
+      <Button Content="稍后继续" Command="{Binding DeferCommand}" IsEnabled="{Binding CanClose}" />
+      <Button Content="{Binding CancelCaption}" Command="{Binding CancelCommand}" IsEnabled="{Binding CanCancel}" />
+      <Button Content="查看已有账号" Command="{Binding ShowExistingCommand}" IsVisible="{Binding CanShowExisting}" />
+      <Button Content="{Binding RetryCaption}" Command="{Binding BeginOrRetryCommand}" IsEnabled="{Binding CanRetry}" Classes="primary" />
+    </WrapPanel>
+  </Grid>
+</Window>

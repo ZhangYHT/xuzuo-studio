@@ -1,0 +1,26 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Xuzuo.Desktop"
+             x:Class="Xuzuo.Desktop.PublicationScheduleView" x:DataType="vm:PublicationScheduleViewModel">
+  <Grid ColumnDefinitions="Auto,Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="4">
+    <TextBlock Text="公开安排" VerticalAlignment="Center" />
+    <ComboBox Grid.Column="1" SelectedIndex="{Binding ModeIndex, Mode=TwoWay}" AutomationProperties.Name="公开安排">
+      <ComboBoxItem Content="立即发布" />
+      <ComboBoxItem Content="抖音定时发布" />
+    </ComboBox>
+    <Grid Grid.Column="2" ColumnDefinitions="*,Auto" ColumnSpacing="8" IsVisible="{Binding ShowDate}">
+      <CalendarDatePicker SelectedDate="{Binding SelectedDate, Mode=TwoWay}"
+                          DisplayDateStart="{Binding FirstDate}" DisplayDateEnd="{Binding LastDate}"
+                          DisplayDate="{Binding CalendarMonth, Mode=OneWay}"
+                          SelectedDateFormat="Custom" CustomDateFormatString="yyyy-MM-dd"
+                          PlaceholderText="选择公开日期" AutomationProperties.Name="抖音定时公开日期" />
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5">
+        <TextBlock Text="时刻" VerticalAlignment="Center" Classes="muted" />
+        <TextBox Width="68" Height="26" MinHeight="0" VerticalAlignment="Center" Text="{Binding Time, Mode=TwoWay}"
+                 PlaceholderText="HH:mm" MaxLength="5" AutomationProperties.Name="抖音定时发布时刻" />
+      </StackPanel>
+    </Grid>
+    <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding Hint}"
+               IsVisible="{Binding ShowDate}" TextWrapping="Wrap" Classes="muted" />
+  </Grid>
+</UserControl>

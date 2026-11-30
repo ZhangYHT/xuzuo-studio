@@ -1,0 +1,71 @@
+<Window Classes="dialog" xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Xuzuo.Desktop"
+        x:Class="Xuzuo.Desktop.MergeWorksWindow" x:DataType="vm:MergeWorksViewModel"
+        Title="合并图文" Width="940" Height="630" MinWidth="750" MinHeight="510"
+        WindowStartupLocation="CenterOwner">
+  <Grid Margin="24,18" RowDefinitions="Auto,Auto,*,Auto,Auto" RowSpacing="10">
+    <TextBlock Text="合并图文" Classes="heading" />
+    <TextBlock Grid.Row="1" Text="{Binding SourceSummary}" TextWrapping="Wrap" Classes="muted" />
+    <Grid Grid.Row="2" ColumnDefinitions="*,*" ColumnSpacing="22" IsEnabled="{Binding CanEdit}">
+      <Grid RowDefinitions="Auto,*,Auto" RowSpacing="6">
+        <TextBlock Text="图片顺序" Classes="subheading" />
+        <Border Grid.Row="1" Classes="panel">
+          <ListBox Classes="records" ItemsSource="{Binding Images}" SelectedItem="{Binding SelectedImage, Mode=TwoWay}">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:MergeImage">
+                <StackPanel Margin="10,6" Spacing="3">
+                  <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
+                  <TextBlock Text="{Binding Source}" TextTrimming="CharacterEllipsis" FontSize="12" Classes="muted" />
+                </StackPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Border>
+        <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8">
+          <Button Content="上移" Command="{Binding MoveUpCommand}" />
+          <Button Content="下移" Command="{Binding MoveDownCommand}" />
+        </StackPanel>
+      </Grid>
+      <Grid Grid.Column="1" RowDefinitions="Auto,Auto,*,Auto,Auto,Auto" RowSpacing="8">
+        <StackPanel Spacing="4">
+          <TextBlock Text="作品标题（选填）" />
+          <TextBox Text="{Binding Title, Mode=TwoWay}" MaxLength="200" />
+        </StackPanel>
+        <StackPanel Grid.Row="1" Spacing="4">
+          <TextBlock Text="正文与话题" />
+          <ComboBox ItemsSource="{Binding CopySources}" SelectedItem="{Binding CopySource, Mode=TwoWay}"
+                    PlaceholderText="选择文案来源" HorizontalAlignment="Stretch">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:MergeCopySource">
+                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+        </StackPanel>
+        <TextBox Grid.Row="2" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" Text="{Binding CopyPreview, Mode=OneWay}" />
+        <Grid Grid.Row="3" ColumnDefinitions="Auto,*" ColumnSpacing="10">
+          <TextBlock Text="音乐分类" VerticalAlignment="Center" />
+          <ComboBox Grid.Column="1" ItemsSource="{Binding MusicCategories}" SelectedItem="{Binding MusicCategory, Mode=TwoWay}"
+                    PlaceholderText="选择合并稿音乐分类" />
+        </Grid>
+        <Grid Grid.Row="4" ColumnDefinitions="Auto,*" ColumnSpacing="10">
+          <TextBlock Text="公开安排" VerticalAlignment="Center" />
+          <ComboBox Grid.Column="1" SelectedIndex="{Binding ScheduleMode, Mode=TwoWay}" PlaceholderText="选择合并稿公开安排">
+            <ComboBoxItem Content="立即发布计划" />
+            <ComboBoxItem Content="抖音定时发布" />
+          </ComboBox>
+        </Grid>
+        <CalendarDatePicker Grid.Row="5" IsVisible="{Binding ShowDate}" SelectedDate="{Binding SelectedDate, Mode=TwoWay}"
+                            DisplayDateStart="{Binding FirstDate}" DisplayDateEnd="{Binding LastDate}" DisplayDate="{Binding FirstDate, Mode=OneWay}"
+                            SelectedDateFormat="Custom" CustomDateFormatString="yyyy-MM-dd" PlaceholderText="选择合并稿公开日期" />
+      </Grid>
+    </Grid>
+    <TextBlock Grid.Row="3" Text="{Binding Error}" ToolTip.Tip="{Binding Error}" TextWrapping="Wrap"
+               MaxLines="2" TextTrimming="CharacterEllipsis" Classes="muted" />
+    <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button Content="关闭" Command="{Binding CancelCommand}" IsEnabled="{Binding CanClose}" />
+      <Button Content="{Binding ConfirmLabel}" Command="{Binding ConfirmCommand}" IsEnabled="{Binding CanClose}" Classes="primary" />
+    </StackPanel>
+  </Grid>
+</Window>

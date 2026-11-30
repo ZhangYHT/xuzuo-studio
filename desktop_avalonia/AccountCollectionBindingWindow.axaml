@@ -1,0 +1,34 @@
+<Window Classes="dialog" xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Xuzuo.Desktop"
+        x:Class="Xuzuo.Desktop.AccountCollectionBindingWindow" x:DataType="vm:AccountCollectionBindingViewModel"
+        Title="采集绑定" Width="565" MinWidth="500" SizeToContent="Height"
+        WindowStartupLocation="CenterOwner">
+  <Grid Margin="24,18" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="10">
+    <TextBlock Text="采集绑定" Classes="heading" />
+    <StackPanel Grid.Row="1" Spacing="4">
+      <TextBlock Text="{Binding AccountName}" TextWrapping="Wrap" FontWeight="SemiBold" />
+      <TextBlock Text="{Binding AccountHandle}" TextWrapping="Wrap" Classes="muted" />
+      <TextBlock Text="{Binding CurrentBinding}" TextWrapping="Wrap" />
+    </StackPanel>
+    <StackPanel Grid.Row="2" Spacing="5">
+      <ComboBox ItemsSource="{Binding Choices}" SelectedItem="{Binding Selected, Mode=TwoWay}"
+                IsEnabled="{Binding CanChoose}" HorizontalAlignment="Stretch"
+                PlaceholderText="请选择授权采集账号" AutomationProperties.Name="授权采集账号">
+        <ComboBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:CollectionBindingChoice">
+            <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
+          </DataTemplate>
+        </ComboBox.ItemTemplate>
+      </ComboBox>
+      <TextBlock Text="{Binding CacheStatus}" Classes="muted" TextWrapping="Wrap" />
+      <TextBlock Text="{Binding ChoiceHint}" Classes="muted" TextWrapping="Wrap" />
+    </StackPanel>
+    <TextBlock Grid.Row="3" Text="{Binding Error}" TextWrapping="Wrap" />
+    <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button Content="重试读取" Command="{Binding LoadCommand}" IsVisible="{Binding ShowReload}" />
+      <Button Content="关闭" Command="{Binding CancelCommand}" IsEnabled="{Binding CanClose}" />
+      <Button Content="{Binding SaveLabel}" Command="{Binding SaveCommand}" Classes="primary" />
+    </StackPanel>
+  </Grid>
+</Window>

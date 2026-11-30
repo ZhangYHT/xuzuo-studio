@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><title>虚构创作者主页身份</title>
+<body><header><button id="header-avatar" aria-label="账号头像"></button></header>
+<nav><button aria-label="作品发布"><span aria-hidden="true">+</span></button>
+<div role="menuitem" aria-label="内容管理"><span aria-hidden="true">■</span></div>
+<div role="menuitem" aria-label="数据中心"><span aria-hidden="true">●</span></div></nav>
+<div id="micro"><main role="main">
+<section id="fixture-home-account">
+<button>主页虚构账号</button>
+<div><span>抖音号：</span><span>home_fixture_5829</span></div>
+<div><div id="guide_home_following">关注 2</div><div id="guide_home_fans">粉丝 3</div></div>
+</section>
+<section aria-label="推荐内容"><article><div class="user-info">
+<span class="nickname">推荐作品作者</span><p>抖音号：unrelated_home_author</p>
+<a href="https://www.douyin.com/user/unrelated_home_uid">推荐作者主页</a>
+</div></article></section>
+</main></div>
+<script>
+const variant = new URL(location.href).searchParams.get('variant');
+if (variant === 'conflicting') {
+  const conflict = document.createElement('div');
+  conflict.dataset.testid = 'current-account';
+  conflict.textContent = '抖音号：conflicting_home_fixture';
+  document.body.append(conflict);
+}
+if (variant === 'missing-card-label') {
+  document.querySelector('#fixture-home-account span').remove();
+}
+if (variant === 'query-uid') {
+  const link = document.createElement('a');
+  link.href = 'https://www.douyin.com/user/?sec_uid=query_fixture_public_uid';
+  link.textContent = '当前账号个人主页';
+  document.querySelector('#fixture-home-account').append(link);
+}
+if (variant === 'split-text') {
+  document.querySelector('#fixture-home-account > div').replaceChildren(
+    document.createTextNode('抖音号：'), document.createTextNode('home_fixture_5829'));
+}
+if (variant === 'combined-text') {
+  document.querySelector('#fixture-home-account > div').textContent = '抖音号：home_fixture_5829';
+}
+if (variant === 'portal-menu' || variant === 'portal-tooltip') {
+  document.querySelector('#fixture-home-account').remove();
+  const portal = document.createElement('div');
+  portal.setAttribute('role', variant === 'portal-menu' ? 'menu' : 'tooltip');
+  portal.hidden = true;
+  portal.innerHTML = '<span data-testid="account-nickname">弹层虚构账号</span>' +
+    '<p>抖音号：portal_fixture_5829</p>' +
+    '<a href="https://www.douyin.com/user/portal_fixture_public_uid">个人主页</a>';
+  document.body.append(portal);
+  document.querySelector('#header-avatar').onmouseenter = () => { portal.hidden = false; };
+}
+if (variant === 'article-header-only') {
+  document.querySelector('#fixture-home-account').remove();
+  const article = document.createElement('article');
+  article.innerHTML = '<header><div class="user-info"><span>抖音号：article_author_fixture</span>' +
+    '<a href="https://www.douyin.com/user/article_author_uid">作品作者</a></div></header>';
+  document.querySelector('main').append(article);
+}
+if (variant === 'wrapped-missing-card-label') {
+  const card = document.querySelector('#fixture-home-account');
+  card.querySelector('span').remove();
+  const wrapper = document.createElement('div');
+  wrapper.id = 'shared-layout';
+  card.before(wrapper);
+  wrapper.append(card, document.querySelector('[aria-label="推荐内容"]'));
+}
+if (variant === 'unrelated-visible-portal') {
+  document.querySelector('#fixture-home-account').remove();
+  const tooltip = document.createElement('div');
+  tooltip.setAttribute('role', 'tooltip');
+  tooltip.innerHTML = '<p>抖音号：unrelated_portal_author</p>' +
+    '<a href="https://www.douyin.com/user/unrelated_portal_uid">推荐作者主页</a>';
+  document.body.append(tooltip);
+}
+if (variant === 'nickname-handle-label-only') {
+  document.querySelector('#fixture-home-account > div').remove();
+  document.querySelector('#fixture-home-account button').textContent = '抖音号：display_name_only';
+}
+</script></body></html>

@@ -1,0 +1,640 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:c="using:Xuzuo.Desktop.Controls">
+  <Styles.Resources>
+    <!-- ============================ Icons ============================ -->
+    <ControlTheme x:Key="{x:Type c:Icon}" TargetType="c:Icon">
+      <Setter Property="Width" Value="20" />
+      <Setter Property="Height" Value="20" />
+      <Setter Property="Stretch" Value="Uniform" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Viewbox Stretch="{TemplateBinding Stretch}">
+            <Path Width="24" Height="24" Data="{TemplateBinding Data}"
+                  Stroke="{TemplateBinding Foreground}" StrokeThickness="{TemplateBinding StrokeThickness}"
+                  StrokeLineCap="Round" StrokeJoin="Round" />
+          </Viewbox>
+        </ControlTemplate>
+      </Setter>
+    </ControlTheme>
+
+    <!-- ============================ Buttons ============================ -->
+    <ControlTheme x:Key="{x:Type Button}" TargetType="Button">
+      <Setter Property="Background" Value="{DynamicResource SurfaceLowest}" />
+      <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource OutlineVariant}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Padding" Value="14,0" />
+      <Setter Property="MinHeight" Value="34" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="FontWeight" Value="500" />
+      <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Name="PART_Root" Background="{TemplateBinding Background}"
+                  BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                  CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
+            <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                              ContentTemplate="{TemplateBinding ContentTemplate}"
+                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^:pointerover /template/ Border#PART_Root">
+        <Setter Property="Background" Value="{DynamicResource SurfaceContainerHigh}" />
+      </Style>
+      <Style Selector="^:pressed /template/ Border#PART_Root">
+        <Setter Property="Background" Value="{DynamicResource SurfaceHighest}" />
+      </Style>
+      <Style Selector="^:disabled">
+        <Setter Property="Opacity" Value="0.42" />
+      </Style>
+    </ControlTheme>
+
+    <!-- ============================ List items ============================ -->
+    <ControlTheme x:Key="{x:Type ListBoxItem}" TargetType="ListBoxItem">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Name="PART_Root" Background="{TemplateBinding Background}"
+                  CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}"
+                  Margin="{TemplateBinding Margin}">
+            <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                              ContentTemplate="{TemplateBinding ContentTemplate}"
+                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </ControlTheme>
+
+    <!-- ============================ Check box ============================ -->
+    <ControlTheme x:Key="{x:Type CheckBox}" TargetType="CheckBox">
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" Background="Transparent">
+            <Border x:Name="PART_Box" Width="18" Height="18" CornerRadius="5" BorderThickness="1.5"
+                    BorderBrush="{DynamicResource OutlineStrong}" Background="Transparent" VerticalAlignment="Center" />
+            <Path x:Name="PART_Check" Width="12" Height="12" Stretch="Uniform"
+                  Data="M2 5.4 L5.2 8.6 L10 1.6" Stroke="{DynamicResource OnPrimary}" StrokeThickness="2"
+                  StrokeLineCap="Round" StrokeJoin="Round" IsVisible="False"
+                  HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <Rectangle x:Name="PART_Dash" Width="8" Height="2" RadiusX="1" RadiusY="1"
+                       Fill="{DynamicResource OnPrimary}" IsVisible="False"
+                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <ContentPresenter Grid.Column="1" Content="{TemplateBinding Content}"
+                              ContentTemplate="{TemplateBinding ContentTemplate}" VerticalAlignment="Center" />
+          </Grid>
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^:checked /template/ Border#PART_Box">
+        <Setter Property="Background" Value="{DynamicResource Primary}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Primary}" />
+      </Style>
+      <Style Selector="^:checked /template/ Path#PART_Check">
+        <Setter Property="IsVisible" Value="True" />
+      </Style>
+      <Style Selector="^:indeterminate /template/ Border#PART_Box">
+        <Setter Property="Background" Value="{DynamicResource Primary}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Primary}" />
+      </Style>
+      <Style Selector="^:indeterminate /template/ Rectangle#PART_Dash">
+        <Setter Property="IsVisible" Value="True" />
+      </Style>
+      <Style Selector="^:pointerover /template/ Border#PART_Box">
+        <Setter Property="BorderBrush" Value="{DynamicResource Primary}" />
+      </Style>
+      <Style Selector="^:disabled">
+        <Setter Property="Opacity" Value="0.45" />
+      </Style>
+    </ControlTheme>
+
+    <!-- ============================ Tabs ============================ -->
+    <ControlTheme x:Key="{x:Type TabItem}" TargetType="TabItem">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource OnSurfaceVariant}" />
+      <Setter Property="Padding" Value="14,0" />
+      <Setter Property="MinHeight" Value="34" />
+      <Setter Property="Margin" Value="0,0,6,0" />
+      <Setter Property="CornerRadius" Value="999" />
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="FontWeight" Value="500" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Name="PART_Root" Background="{TemplateBinding Background}"
+                  CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
+            <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Header}"
+                              ContentTemplate="{TemplateBinding HeaderTemplate}" VerticalAlignment="Center" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^:pointerover /template/ Border#PART_Root">
+        <Setter Property="Background" Value="{DynamicResource SurfaceHigh}" />
+      </Style>
+      <Style Selector="^:selected">
+        <Setter Property="Foreground" Value="{DynamicResource OnPrimaryContainer}" />
+      </Style>
+      <Style Selector="^:selected /template/ Border#PART_Root">
+        <Setter Property="Background" Value="{DynamicResource PrimaryContainer}" />
+      </Style>
+    </ControlTheme>
+  </Styles.Resources>
+
+  <!-- ============================ Window ============================ -->
+  <Style Selector="Window">
+    <Setter Property="Background" Value="{DynamicResource Surface}" />
+    <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />
+    <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}" />
+    <Setter Property="FontSize" Value="13.5" />
+  </Style>
+
+  <!-- ============================ Typography ============================ -->
+  <Style Selector="TextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}" />
+    <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />
+  </Style>
+  <Style Selector="TextBlock.display">
+    <Setter Property="FontSize" Value="30" />
+    <Setter Property="FontWeight" Value="400" />
+    <Setter Property="LineHeight" Value="38" />
+  </Style>
+  <Style Selector="TextBlock.headline">
+    <Setter Property="FontSize" Value="22" />
+    <Setter Property="FontWeight" Value="500" />
+  </Style>
+  <Style Selector="TextBlock.heading">
+    <Setter Property="FontSize" Value="26" />
+    <Setter Property="FontWeight" Value="500" />
+  </Style>
+  <Style Selector="TextBlock.subheading">
+    <Setter Property="FontSize" Value="16" />
+    <Setter Property="FontWeight" Value="600" />
+  </Style>
+  <Style Selector="TextBlock.title">
+    <Setter Property="FontSize" Value="16" />
+    <Setter Property="FontWeight" Value="600" />
+  </Style>
+  <Style Selector="TextBlock.label">
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="FontWeight" Value="500" />
+    <Setter Property="Foreground" Value="{DynamicResource OnSurfaceVariant}" />
+  </Style>
+  <Style Selector="TextBlock.caption">
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="Foreground" Value="{DynamicResource OnSurfaceMuted}" />
+  </Style>
+  <Style Selector="TextBlock.muted">
+    <Setter Property="Foreground" Value="{DynamicResource OnSurfaceVariant}" />
+  </Style>
+  <Style Selector="TextBlock.numeral">
+    <Setter Property="FontWeight" Value="500" />
+  </Style>
+  <Style Selector="TextBlock.mono">
+    <Setter Property="FontFamily" Value="Consolas, Cascadia Mono, monospace" />
+    <Setter Property="FontSize" Value="11.5" />
+  </Style>
+  <Style Selector="TextBlock.eyebrow">
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="FontWeight" Value="600" />
+    <Setter Property="Foreground" Value="{DynamicResource OnSurfaceMuted}" />
+  </Style>
+
+  <!-- ============================ Surfaces ============================ -->
+  <Style Selector="Border.card">
+    <Setter Property="Background" Value="{DynamicResource SurfaceContainer}" />
+    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="Padding" Value="18" />
+  </Style>
+  <Style Selector="Border.cardLow">
+    <Setter Property="Background" Value="{DynamicResource SurfaceLow}" />
+    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="Padding" Value="16" />
+  </Style>
+  <Style Selector="Border.panel">
+    <Setter Property="Background" Value="{DynamicResource SurfaceLow}" />
+    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="Padding" Value="18" />
+  </Style>
+  <Style Selector="Border.hero">
+    <Setter Property="Background" Value="{DynamicResource SurfaceContainer}" />
+    <Setter Property="CornerRadius" Value="22" />
+    <Setter Property="Padding" Value="22" />
+  </Style>
+  <Style Selector="Border.chip">
+    <Setter Property="Background" Value="{DynamicResource SurfaceHigh}" />
+    <Setter Property="CornerRadius" Value="999" />
+    <Setter Property="Padding" Value="10,3" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="HorizontalAlignment" Value="Left" />
+  </Style>
+  <Style Selector="Border.chip TextBlock">
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="FontWeight" Value="500" />
+    <Setter Property="Foreground" Value="{DynamicResource OnSurfaceVariant}" />
+  </Style>
+  <Style Selector="Border.chip.primary">
+    <Setter Property="Background" Value="{DynamicResource PrimaryContainer}" />
+  </Style>
+  <Style Selector="Border.chip.primary TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource OnPrimaryContainer}" />
+  </Style>
+  <Style Selector="Border.chip.success">
+    <Setter Property="Background" Value="{DynamicResource SuccessContainer}" />
+  </Style>
+  <Style Selector="Border.chip.success TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource Success}" />
+  </Style>
+  <Style Selector="Border.chip.warning">
+    <Setter Property="Background" Value="{DynamicResource WarningContainer}" />
+  </Style>
+  <Style Selector="Border.chip.warning TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource Warning}" />
+  </Style>
+  <Style Selector="Border.chip.danger">
+    <Setter Property="Background" Value="{DynamicResource DangerContainer}" />
+  </Style>
+  <Style Selector="Border.chip.danger TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource Danger}" />
+  </Style>
+  <Style Selector="Border.chip.tertiary">
+    <Setter Property="Background" Value="{DynamicResource TertiaryContainer}" />
+  </Style>
+  <Style Selector="Border.chip.tertiary TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource OnTertiaryContainer}" />
+  </Style>
+  <Style Selector="Border.divider">
+    <Setter Property="Height" Value="1" />
+    <Setter Property="Background" Value="{DynamicResource OutlineVariant}" />
+  </Style>
+  <Style Selector="Border.rail">
+    <Setter Property="Background" Value="{DynamicResource SurfaceLow}" />
+  </Style>
+  <Style Selector="Border.actionBar">
+    <Setter Property="Background" Value="{DynamicResource Surface}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource OutlineVariant}" />
+    <Setter Property="BorderThickness" Value="0,1,0,0" />
+    <Setter Property="Padding" Value="16,10" />
+  </Style>
+  <Style Selector="Border.dataHeader">
+    <Setter Property="Background" Value="{DynamicResource SurfaceHigh}" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="Padding" Value="12,6" />
+  </Style>
+  <Style Selector="Border.dataRow">
+    <Setter Property="BorderBrush" Value="{DynamicResource OutlineVariant}" />
+    <Setter Property="BorderThickness" Value="0,0,0,1" />
+    <Setter Property="Padding" Value="12,0" />
+    <Setter Property="MinHeight" Value="36" />
+  </Style>
+  <Style Selector="Border.toast">
+    <Setter Property="Background" Value="{DynamicResource InverseSurface}" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="Padding" Value="14,10" />
+    <Setter Property="BoxShadow" Value="0 6 20 0 #33000000" />
+  </Style>
+  <Style Selector="Border.toast TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource InverseOnSurface}" />
+  </Style>
+
+  <!-- ============================ Button variants ============================ -->
+  <Style Selector="Button.small">
+    <Setter Property="MinHeight" Value="30" />
+    <Setter Property="Padding" Value="11,0" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="CornerRadius" Value="10" />
+  </Style>
+  <Style Selector="Button.primary">
+    <Setter Property="Background" Value="{DynamicResource Primary}" />
+    <Setter Property="Foreground" Value="{DynamicResource OnPrimary}" />
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
+  <Style Selector="Button.primary:pointerover /template/ Border#PART_Root">
+    <Setter Property="Background" Value="{DynamicResource PrimaryHover}" />
+  </Style>
+  <Style Selector="Button.primary:pressed /template/ Border#PART_Root">
+    <Setter Property="Background" Value="{DynamicResource PrimaryPressed}" />
+  </Style>
+  <Style Selector="Button.tonal">
+    <Setter Property="Background" Value="{DynamicResource PrimaryContainer}" />
+    <Setter Property="Foreground" Value="{DynamicResource OnPrimaryContainer}" />
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
+  <Style Selector="Button.tonal:pointerover /template/ Border#PART_Root">
+    <Setter Property="Background" Value="{DynamicResource PrimaryContainerHover}" />
+  </Style>
+  <Style Selector="Button.tonal:pressed /template/ Border#PART_Root">
+    <Setter Property="Background" Value="{DynamicResource PrimaryContainerPressed}" />
+  </Style>
+  <Style Selector="Button.text">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource Primary}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="10,0" />
+  </Style>
+  <Style Selector="Button.text:pointerover /template/ Border#PART_Root">
+    <Setter Property="Background" Value="{DynamicResource SurfaceContainer}" />
+  </Style>
+  <Style Selector="Button.textlink">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource Primary}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="MinHeight" Value="28" />
+    <Setter Property="Padding" Value="8,0" />
+  </Style>
+  <Style Selector="Button.textlink:pointerover /template/ Border#PART_Root">
+    <Setter Property="Background" Value="{DynamicResource SurfaceContainer}" />
+  </Style>
+  <Style Selector="Button.danger">
+    <Setter Property="Background" Value="{DynamicResource DangerContainer}" />
+    <Setter Property="Foreground" Value="{DynamicResource Danger}" />
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
+  <Style Selector="Button.danger:pointerover /template/ Border#PART_Root">
+    <Setter Property="Background" Value="{DynamicResource DangerContainerHover}" />
+  </Style>
+  <Style Selector="Button.danger:pressed /template/ Border#PART_Root">
+    <Setter Property="Background" Value="{DynamicResource DangerContainerPressed}" />
+  </Style>
+  <Style Selector="Button.icon">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource OnSurfaceVariant}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Width" Value="36" />
+    <Setter Property="Height" Value="36" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="999" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.icon:pointerover /template/ Border#PART_Root">
+    <Setter Property="Background" Value="{DynamicResource SurfaceHigh}" />
+  </Style>
+  <Style Selector="Button.icon:pointerover">
+    <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />
+  </Style>
+  <Style Selector="Button.fab">
+    <Setter Property="Background" Value="{DynamicResource PrimaryContainer}" />
+    <Setter Property="Foreground" Value="{DynamicResource OnPrimaryContainer}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="MinHeight" Value="52" />
+    <Setter Property="Padding" Value="18,0" />
+    <Setter Property="FontSize" Value="13" />
+  </Style>
+  <Style Selector="Button.fab /template/ Border#PART_Root">
+    <Setter Property="BoxShadow" Value="0 6 18 0 #33000000" />
+  </Style>
+  <Style Selector="Button.fab:pointerover /template/ Border#PART_Root">
+    <Setter Property="Background" Value="{DynamicResource PrimaryContainerHover}" />
+  </Style>
+  <Style Selector="Button.plain">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="4,0" />
+    <Setter Property="MinHeight" Value="26" />
+  </Style>
+
+  <!-- ============================ Lists ============================ -->
+  <Style Selector="ListBox">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="0" />
+  </Style>
+  <Style Selector="ListBox.nav ListBoxItem">
+    <Setter Property="MinHeight" Value="44" />
+    <Setter Property="CornerRadius" Value="22" />
+    <Setter Property="Margin" Value="0,2" />
+    <Setter Property="Foreground" Value="{DynamicResource OnSurfaceVariant}" />
+  </Style>
+  <Style Selector="ListBoxItem:pointerover">
+    <Setter Property="Background" Value="{DynamicResource NavHover}" />
+  </Style>
+  <Style Selector="ListBoxItem:selected">
+    <Setter Property="Background" Value="{DynamicResource NavSelected}" />
+  </Style>
+  <Style Selector="ListBoxItem:selected:pointerover">
+    <Setter Property="Background" Value="{DynamicResource NavSelected}" />
+  </Style>
+  <Style Selector="ListBoxItem:selected TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource NavSelectedText}" />
+  </Style>
+  <Style Selector="ListBoxItem:selected c|Icon">
+    <Setter Property="Foreground" Value="{DynamicResource NavSelectedText}" />
+  </Style>
+  <Style Selector="ListBox.nav ListBoxItem:selected TextBlock">
+    <Setter Property="FontWeight" Value="600" />
+  </Style>
+  <Style Selector="ListBox.records ListBoxItem">
+    <Setter Property="CornerRadius" Value="0" />
+    <Setter Property="Margin" Value="0" />
+  </Style>
+  <Style Selector="ListBox.records ListBoxItem:pointerover">
+    <Setter Property="Background" Value="{DynamicResource SurfaceContainer}" />
+  </Style>
+  <Style Selector="ListBox.records ListBoxItem:selected">
+    <Setter Property="Background" Value="{DynamicResource SurfaceHigh}" />
+  </Style>
+  <Style Selector="ListBox.records ListBoxItem:selected TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />
+  </Style>
+  <Style Selector="ListBox.records ListBoxItem:selected c|Icon">
+    <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />
+  </Style>
+
+  <!-- ============================ Inputs ============================ -->
+  <Style Selector="TextBox">
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="MinHeight" Value="36" />
+    <Setter Property="Padding" Value="12,7" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}" />
+    <Setter Property="Background" Value="{DynamicResource TextControlBackground}" />
+    <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TextControlBorderBrush}" />
+    <Setter Property="SelectionBrush" Value="{DynamicResource PrimaryContainer}" />
+  </Style>
+  <Style Selector="ComboBox">
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="MinHeight" Value="36" />
+    <Setter Property="Padding" Value="12,6" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}" />
+    <Setter Property="Background" Value="{DynamicResource ComboBoxBackground}" />
+    <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource ComboBoxBorderBrush}" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+  </Style>
+  <Style Selector="ComboBoxItem">
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="10,6" />
+    <Setter Property="MinHeight" Value="32" />
+  </Style>
+  <Style Selector="CheckBox">
+    <Setter Property="MinHeight" Value="28" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />
+    <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="RadioButton">
+    <Setter Property="MinHeight" Value="32" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />
+    <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}" />
+  </Style>
+  <Style Selector="ProgressBar">
+    <Setter Property="Foreground" Value="{DynamicResource Primary}" />
+    <Setter Property="Background" Value="{DynamicResource SurfaceHighest}" />
+    <Setter Property="MinHeight" Value="4" />
+    <Setter Property="MaxHeight" Value="4" />
+    <Setter Property="CornerRadius" Value="999" />
+  </Style>
+  <Style Selector="SplitButton">
+    <Setter Property="Background" Value="{DynamicResource SurfaceLowest}" />
+    <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource OutlineVariant}" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="MinHeight" Value="36" />
+    <Setter Property="Padding" Value="14,0" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="FontWeight" Value="500" />
+  </Style>
+  <Style Selector="Separator">
+    <Setter Property="Background" Value="{DynamicResource OutlineVariant}" />
+    <Setter Property="Height" Value="1" />
+  </Style>
+  <Style Selector="ToolTip">
+    <Setter Property="Background" Value="{DynamicResource InverseSurface}" />
+    <Setter Property="Foreground" Value="{DynamicResource InverseOnSurface}" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="10,6" />
+    <Setter Property="FontSize" Value="11.5" />
+    <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}" />
+  </Style>
+  <Style Selector="MenuFlyoutPresenter">
+    <Setter Property="Background" Value="{DynamicResource SurfaceLowest}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource OutlineVariant}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="Padding" Value="6" />
+  </Style>
+  <Style Selector="MenuItem">
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="10,7" />
+    <Setter Property="FontSize" Value="12.5" />
+    <Setter Property="Foreground" Value="{DynamicResource OnSurface}" />
+    <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}" />
+  </Style>
+
+  <!-- ============================ Trees ============================ -->
+  <Style Selector="TreeView">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="0" />
+  </Style>
+  <Style Selector="TreeViewItem">
+    <Setter Property="MinHeight" Value="30" />
+    <Setter Property="Padding" Value="6,3" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="FontSize" Value="12.5" />
+    <Setter Property="Foreground" Value="{DynamicResource OnSurfaceVariant}" />
+  </Style>
+  <Style Selector="TreeViewItem:selected">
+    <Setter Property="Background" Value="{DynamicResource PrimaryContainer}" />
+    <Setter Property="Foreground" Value="{DynamicResource OnPrimaryContainer}" />
+  </Style>
+  <Style Selector="TreeViewItem:selected TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource OnPrimaryContainer}" />
+  </Style>
+  <Style Selector="TreeViewItem:pointerover">
+    <Setter Property="Background" Value="{DynamicResource NavHover}" />
+  </Style>
+  <Style Selector="Border.folderPane">
+    <Setter Property="Background" Value="{DynamicResource SurfaceLow}" />
+    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="Padding" Value="10" />
+  </Style>
+  <Style Selector="Border.previewPane">
+    <Setter Property="Background" Value="{DynamicResource SurfaceLow}" />
+    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="Padding" Value="12" />
+  </Style>
+
+  <!-- ============================ Layout helpers ============================ -->
+  <Style Selector="Grid.pageHeader">
+    <Setter Property="Margin" Value="0,0,0,4" />
+  </Style>
+  <Style Selector="StackPanel.page">
+    <Setter Property="Spacing" Value="16" />
+  </Style>
+  <Style Selector="WrapPanel.toolbar">
+    <Setter Property="ItemSpacing" Value="8" />
+    <Setter Property="LineSpacing" Value="8" />
+  </Style>
+
+  <!-- ============================ Dialog density ============================ -->
+  <Style Selector="Window.dialog TextBox">
+    <Setter Property="MinHeight" Value="30" />
+    <Setter Property="Padding" Value="9,4" />
+    <Setter Property="FontSize" Value="12.5" />
+  </Style>
+  <Style Selector="Window.dialog ComboBox">
+    <Setter Property="MinHeight" Value="30" />
+    <Setter Property="Padding" Value="9,3" />
+    <Setter Property="FontSize" Value="12.5" />
+  </Style>
+  <Style Selector="Window.dialog Button">
+    <Setter Property="MinHeight" Value="30" />
+    <Setter Property="Padding" Value="12,0" />
+    <Setter Property="FontSize" Value="12.5" />
+  </Style>
+  <Style Selector="Window.dialog Button.small">
+    <Setter Property="MinHeight" Value="27" />
+    <Setter Property="Padding" Value="9,0" />
+  </Style>
+  <Style Selector="Window.dialog NumericUpDown">
+    <Setter Property="MinHeight" Value="30" />
+  </Style>
+  <Style Selector="Window.dialog CalendarDatePicker">
+    <Setter Property="MinHeight" Value="30" />
+  </Style>
+  <Style Selector="Window.dialog TextBlock.heading">
+    <Setter Property="FontSize" Value="22" />
+  </Style>
+
+  <!-- ============================ Density ============================ -->
+  <Style Selector="Window.density-compact Border.dataRow">
+    <Setter Property="MinHeight" Value="30" />
+    <Setter Property="Padding" Value="12,0" />
+  </Style>
+  <Style Selector="Window.density-spacious Border.dataRow">
+    <Setter Property="MinHeight" Value="40" />
+    <Setter Property="Padding" Value="12,0" />
+  </Style>
+  <Style Selector="Window.density-compact Border.card">
+    <Setter Property="Padding" Value="14" />
+  </Style>
+  <Style Selector="Window.density-spacious Border.card">
+    <Setter Property="Padding" Value="22" />
+  </Style>
+  <Style Selector="Window.density-compact Border.actionBar">
+    <Setter Property="Padding" Value="16,6" />
+  </Style>
+  <Style Selector="Window.density-spacious Border.actionBar">
+    <Setter Property="Padding" Value="16,12" />
+  </Style>
+  <Style Selector="Window.density-compact StackPanel.page">
+    <Setter Property="Spacing" Value="12" />
+  </Style>
+  <Style Selector="Window.density-spacious StackPanel.page">
+    <Setter Property="Spacing" Value="20" />
+  </Style>
+</Styles>

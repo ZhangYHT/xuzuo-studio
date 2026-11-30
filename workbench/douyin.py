@@ -1,0 +1,1120 @@
+"""Publish through an owned, persistent browser context and visible page controls.
+
+The selectors are deliberately bounded and fail closed when the page differs.
+Local DOM fixtures exercise the interaction contract; production locators still
+require acceptance on the user's accounts. No cookies or storage state are read,
+exported, or used as identity evidence.
+"""
+
+from contextlib import ExitStack
+from datetime import datetime
+from pathlib import Path
+import random
+import re
+import time
+from urllib.parse import urlsplit
+from uuid import uuid4
+
+from workbench.content_text import normalize_tags, publication_copy
+from workbench.douyin_identity import read_current_account_identity
+from workbench.publication import DEFAULT_MUSIC_CATEGORY, LOCAL_TIMEZONE, platform_minute_allowed, resolve_platform_time
+from workbench.publisher_types import PublicationPaused, SubmissionUncertain
+
+
+PLATFORM_URL = "https://creator.douyin.com"
+OPERATION_LABELS = {
+    "start_driver": "启动投稿组件", "connect_cdp": "连接账号的专用 Chrome", "launch_browser": "启动专用浏览器",
+    "resume_editor": "核对原编辑页", "create_editor": "打开新编辑页", "navigate_editor": "加载抖音投稿页",
+    "verify_identity": "核验当前登录账号", "bind_editor": "登记编辑页", "upload_media": "上传素材",
+    "fill_copy": "填写文案", "select_music": "选择音乐", "set_schedule": "设置发布时间",
+    "confirm_upload": "确认上传完成", "verify_copy": "核对投稿文案", "prepare_submit": "准备点击发布",
+}
+STARTUP_TRANSPORT_ERRORS = {
+    "connect_cdp": re.compile(r"\b(?:ECONNRESET|ECONNREFUSED|ETIMEDOUT)\b"),
+    "navigate_editor": re.compile(r"\bnet::ERR_(?:TIMED_OUT|CONNECTION_RESET|CONNECTION_CLOSED|NETWORK_CHANGED)\b"),
+    "verify_identity": re.compile(r"\b(?:Execution context was destroyed|Cannot find context with specified id)\b"),
+}
+
+
+def _timestamp():
+    return datetime.now(LOCAL_TIMEZONE).isoformat(timespec="seconds")
+
+
+class DouyinPublisher:
+    reports_acceptance = True
+
+    def __init__(self, profile_root, *, channel="msedge", headless=False,
+                 timeout_ms=30000, base_url=PLATFORM_URL, cdp_endpoint=None,
+                 action_delay_min_ms=0, action_delay_max_ms=0, executable_path=None):
+        if channel not in {"msedge", "chrome", "chromium"}:
+            raise ValueError("浏览器通道须为 msedge、chrome 或 chromium")
+        parsed = urlsplit(base_url)
+        if base_url.rstrip("/") != PLATFORM_URL and not (
+            parsed.scheme == "http" and parsed.hostname in {"127.0.0.1", "localhost", "::1"}
+            and not parsed.username and not parsed.password
+        ):
+            raise ValueError("自定义发布入口只允许本机测试页面")
+        if not isinstance(timeout_ms, int) or isinstance(timeout_ms, bool) or timeout_ms <= 0:
+            raise ValueError("页面等待时限须为正整数毫秒")
+        if cdp_endpoint is not None:
+            endpoint = urlsplit(cdp_endpoint)
+            if endpoint.scheme not in {"http", "ws"} or endpoint.hostname != "127.0.0.1" or endpoint.username or endpoint.password or endpoint.query or endpoint.fragment:
+                raise ValueError("只允许工作台已核验的本机专用浏览器连接")
+        self.profile_root = Path(profile_root).resolve()
+        self.channel, self.headless, self.timeout_ms = channel, headless, timeout_ms
+        self.base_url = base_url.rstrip("/")
+        self.cdp_endpoint = cdp_endpoint
+        self.executable_path = executable_path
+        if any(isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 10000
+               for value in (action_delay_min_ms, action_delay_max_ms)) or action_delay_min_ms > action_delay_max_ms:
+            raise ValueError("操作等待范围需要为 0 至 10000 毫秒，最短值不能大于最长值")
+        self.action_delay_min_ms, self.action_delay_max_ms = action_delay_min_ms, action_delay_max_ms
+        self._should_cancel = lambda: False
+        self._should_preview = lambda: False
+        self._on_preview = None
+        self._preview_ready = False
+        self._next_preview_at = 0
+
+    def publish(self, snapshot, *, account_id, expected_identity,
+                platform_publish_at=None, on_stage=lambda stage: None,
+                should_cancel=lambda: False, on_preview=None,
+                should_preview=lambda: True, checkpoint=None, on_checkpoint=None, on_accepted=None):
+        """Return only a newly observed, explicit platform submission success.
+
+        ``on_stage('submitting')`` runs immediately before the one submit click.
+        Its exception propagates untouched, so the worker can deny that click
+        atomically. Every failure after attempting the click is uncertain unless
+        the explicit success signal was already observed.
+
+        A checkpoint callback returns its durable updated descriptor. File
+        assignment follows its editor_attached acknowledgement. Reuse requires
+        the original document, ordered media and current account to still match.
+        Incomplete failed uploads close their own document before another item
+        can run. Uncertain submission pages remain available for reconciliation.
+        """
+        files, caption, title, scheduled = self._validate(snapshot, expected_identity, platform_publish_at)
+        publication = dict(snapshot.get("publication", {"mode": "immediate"}))
+        self._should_cancel, self._should_preview, self._on_preview = should_cancel, should_preview, on_preview
+        self._music_expected_identity = expected_identity
+        self._preview_ready, self._next_preview_at = False, 0
+        if checkpoint is not None and (not self.cdp_endpoint or not callable(on_checkpoint)):
+            raise PublicationPaused("checkpoint_unavailable", "上传断点需要原 Chrome 连接和持久化回调")
+        self._checkpoint, self._on_checkpoint = checkpoint, on_checkpoint
+        self._editor, self._owned_page = None, None
+        self._media_kind, self._media_assets = snapshot["kind"], snapshot["assets"]
+        if not isinstance(account_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", account_id):
+            raise PublicationPaused("account_invalid", "账号档案标识无效")
+        profile = (self.profile_root / account_id).resolve()
+        if profile.parent != self.profile_root:
+            raise PublicationPaused("account_invalid", "账号档案位置超出专用目录")
+        try:
+            from playwright.sync_api import Error, TimeoutError, sync_playwright
+        except ImportError:
+            raise PublicationPaused("dependency_missing", "缺少 Playwright 发布依赖，请先安装项目发布依赖") from None
+
+        def stage(name):
+            nonlocal submitting
+            if should_cancel():
+                raise PublicationPaused("cancelled", "已在提交前停止，未点击平台发布按钮")
+            result = on_stage(name)
+            if name == "submitting":
+                submitting = True
+            if page is not None and name != "submitting":
+                self._preview(page)
+            return result
+
+        startup_retried = False
+
+        def run(operation, action, *args, retry_startup=False, **kwargs):
+            nonlocal startup_retried
+            start = time.perf_counter()
+            retried = 0
+            while True:
+                try:
+                    return action(*args, **kwargs)
+                except (Error, PublicationPaused) as exc:
+                    if submitting:
+                        raise SubmissionUncertain("已进入发布提交，请先核对平台是否收到投稿，不能直接重发") from None
+                    timeout = isinstance(exc, TimeoutError)
+                    page_closed = page is not None and page.is_closed() is True
+                    if isinstance(exc, PublicationPaused):
+                        transient = exc.code == "editor_navigation_unavailable"
+                    else:
+                        pattern = STARTUP_TRANSPORT_ERRORS.get(operation)
+                        transient = pattern and (timeout and operation != "verify_identity" or pattern.search(str(exc)))
+                    if retry_startup and transient and not startup_retried and self.cdp_endpoint and not page_closed:
+                        if should_cancel():
+                            raise PublicationPaused("cancelled", "已在提交前停止，未点击平台发布按钮") from None
+                        startup_retried = True
+                        retried = 1
+                        continue
+                    if isinstance(exc, PublicationPaused):
+                        diagnostic = exc.diagnostic or self._operation_diagnostic(operation, exc, start, retried)
+                        if retried and exc.code == "editor_navigation_unavailable":
+                            raise PublicationPaused(exc.code, f"{exc.message}已自动重试 1 次。", diagnostic=diagnostic) from None
+                        exc.diagnostic = diagnostic
+                        raise
+                    raise self._operation_failed(operation, exc, start, retried, timeout=timeout, page_closed=page_closed) from None
+
+        page = None
+        created_page = False
+        submitting = False
+        result = None
+        stage("checking_identity")
+        with ExitStack() as stack:
+            playwright = run("start_driver", lambda: stack.enter_context(sync_playwright()))
+            context = None
+            page = None
+            try:
+                options = {"headless": self.headless, "accept_downloads": False,
+                           "viewport": {"width": 1440, "height": 1000}}
+                if self.executable_path is not None:
+                    options["executable_path"] = self.executable_path
+                elif self.channel != "chromium":
+                    options["channel"] = self.channel
+                if self.cdp_endpoint:
+                    browser = run("connect_cdp", playwright.chromium.connect_over_cdp, self.cdp_endpoint, retry_startup=True,
+                                  timeout=min(self.timeout_ms, 10000))
+                    if len(browser.contexts) != 1:
+                        raise PublicationPaused("browser_ambiguous", "专用浏览器会话无法唯一识别，请关闭后由工作台重新打开",
+                                                diagnostic={"operation": "connect_cdp"})
+                    context = browser.contexts[0]
+                    from workbench.publication_editor import PublicationEditor
+                    self._editor = PublicationEditor(context, timeout_ms=self.timeout_ms)
+                    page = run("resume_editor", self._resume_editor, expected_identity)
+                    resumed = page is not None
+                    if page is None:
+                        page = run("create_editor", self._editor.new_page)
+                        created_page = True
+                else:
+                    # WINDOWS ACCOUNT-LOCKOUT GUARD (Chromium 541310282): fresh Chrome/Edge profiles may lock the local Windows account. KEEP the disable-features flag.
+                    options["args"] = ["--disable-features=AutofillAiWalletPrivatePasses"]
+                    context = run("launch_browser", playwright.chromium.launch_persistent_context, str(profile), **options)
+                    page = context.pages[0] if context.pages else run("create_editor", context.new_page)
+                    resumed = False
+                run("create_editor", page.set_default_timeout, self.timeout_ms)
+                if not resumed:
+                    tab = "3" if snapshot["kind"] == "image" else "1"
+                    run("navigate_editor", self._navigate_editor, page, tab, retry_startup=True)
+                    run("verify_identity", self._check_identity, page, expected_identity, retry_startup=True)
+                    if self._checkpoint is not None:
+                        self._owned_page = run("bind_editor", self._editor.bind, page, self._checkpoint["page"]["nonce"])
+                        self._checkpoint_event("editor_attached", {"page": self._owned_page})
+                self._preview_ready = True
+                stage("uploading")
+                if not resumed:
+                    run("upload_media", self._upload, page, files, snapshot["kind"])
+                stage("filling")
+                run("fill_copy", self._fill, page, caption, title)
+                music = None
+                if snapshot["kind"] == "image":
+                    stage("music")
+                    music = run("select_music", self._music, page, snapshot.get("music_category") or DEFAULT_MUSIC_CATEGORY)
+                scheduled = run("set_schedule", self._prepare_schedule, page, publication, scheduled, stage)
+                # The phone preview may not render until the platform has accepted the media.
+                stage("verifying")
+                run("confirm_upload", self._confirm_upload, page)
+                if scheduled is not None and not publication.get("time") and not self._schedule_minute_allowed(scheduled):
+                    scheduled = run("set_schedule", self._prepare_schedule, page, publication, scheduled, stage)
+                run("verify_copy", self._confirm_copy, page, caption, title, kind=snapshot["kind"])
+                run("verify_identity", self._check_identity, page, expected_identity)
+
+                def refresh_schedule(minute):
+                    updated = run("set_schedule", self._prepare_schedule, page, publication, minute, stage)
+                    run("verify_copy", self._confirm_copy, page, caption, title, kind=snapshot["kind"])
+                    run("verify_identity", self._check_identity, page, expected_identity)
+                    return updated
+
+                submit_options = {"on_accepted": on_accepted} if on_accepted is not None else {}
+                if scheduled is not None and publication.get("time"):
+                    submit_options["fixed_minute"] = True
+                elif scheduled is not None:
+                    submit_options["refresh_schedule"] = refresh_schedule
+                result = run("prepare_submit", self._submit, page, stage, scheduled, music, **submit_options)
+                return result
+            finally:
+                self._preview_ready = False
+                if self._checkpoint is not None:
+                    self._finish_editor(page, submitting=submitting, succeeded=result is not None,
+                                        created_page=created_page)
+                elif self.cdp_endpoint and page is not None:
+                    try:
+                        page.close()
+                    except Error:
+                        pass
+                elif context is not None:
+                    try:
+                        context.close()
+                    except Error:
+                        pass
+
+    @staticmethod
+    def _operation_diagnostic(operation, error, start, retried):
+        return {"operation": operation, "error_type": type(error).__name__,
+                "elapsed_ms": int((time.perf_counter() - start) * 1000), "retry_count": retried}
+
+    def _operation_failed(self, operation, error, start, retried, *, timeout, page_closed, diagnostic=None):
+        label = OPERATION_LABELS[operation]
+        notice = "超时" if timeout else "未完成"
+        if operation == "connect_cdp":
+            code = "browser_connection_timeout" if timeout else "browser_connection_interrupted"
+        elif page_closed or type(error).__name__ == "TargetClosedError":
+            code = "editor_connection_interrupted"
+            notice = "时原编辑页或连接已关闭"
+        elif operation == "navigate_editor":
+            code = "editor_navigation_timeout" if timeout else "editor_navigation_interrupted"
+        elif "strict mode violation:" in str(error):
+            code = "page_ambiguous"
+            notice = "时无法唯一识别操作位置"
+        else:
+            code = "editor_interaction_timeout" if timeout else "editor_action_failed"
+        if retried:
+            notice += "，已自动重试 1 次"
+        return PublicationPaused(code, f"{label}{notice}，尚未点击平台发布。",
+                                 diagnostic=diagnostic or self._operation_diagnostic(operation, error, start, retried))
+
+    def _navigate_editor(self, page, tab):
+        response = page.goto(f"{self.base_url}/creator-micro/content/upload?default-tab={tab}", wait_until="domcontentloaded")
+        status = getattr(response, "status", None)
+        if type(status) is not int:
+            return
+        if status == 403:
+            raise PublicationPaused("editor_navigation_forbidden", "抖音拒绝打开投稿页（HTTP 403）。请在此账号的创作者中心核对访问权限或平台提示。尚未点击平台发布。")
+        if status == 429:
+            raise PublicationPaused("editor_navigation_rate_limited", "抖音暂时限制访问投稿页（HTTP 429）。请稍后在此账号的创作者中心核对，再手动恢复。尚未点击平台发布。")
+        if 500 <= status < 600:
+            raise PublicationPaused("editor_navigation_unavailable", f"抖音投稿页暂时不可用（HTTP {status}）。尚未点击平台发布。")
+
+    def _checkpoint_event(self, event, data):
+        self._checkpoint = self._on_checkpoint(event, data)
+        return self._checkpoint
+
+    def _resume_editor(self, expected_identity):
+        checkpoint = self._checkpoint
+        if checkpoint is None or checkpoint["page_closed"]:
+            return None
+        found = self._editor.lookup(checkpoint["page"])
+        if found.status == "unreadable":
+            raise PublicationPaused("checkpoint_page_unreadable", "原编辑页暂不可读，请稍后恢复此计划")
+        if found.status == "owned" and checkpoint["state"] == "uploaded" and checkpoint["media_matches"]:
+            page = found.page
+            observed, allowed = urlsplit(page.url), urlsplit(self.base_url)
+            if ((observed.scheme, observed.hostname, observed.port) == (allowed.scheme, allowed.hostname, allowed.port)
+                    and observed.path.endswith("/content/manage")):
+                raise SubmissionUncertain("原编辑页已转到作品管理，请先核对这条是否曾被提交")
+            self._check_identity(page, expected_identity)
+            self._dismiss_music(page)
+            evidence = checkpoint.get("media_evidence") or {}
+            media_ids = self._uploaded_media_ids(page, self._media_kind)
+            if media_ids and media_ids == evidence.get("media_ids"):
+                self._caption_editor(page)
+                self._owned_page = dict(checkpoint["page"])
+                return page
+        self._owned_page = dict(checkpoint["page"])
+        self._close_editor()
+        return None
+
+    def _dismiss_music(self, page):
+        dialog = self._one(page, [page.get_by_test_id("music-dialog"),
+            page.locator(".semi-sidesheet[class*='music-side-sheet-'] .semi-sidesheet-content")],
+            "尚未关闭的音乐窗口", optional=True)
+        if dialog is None:
+            return
+        close = self._one(page, [dialog.get_by_role("button", name=re.compile(r"^(关闭|Close)$")),
+            dialog.locator("button.semi-sidesheet-close")],
+                          "音乐窗口关闭按钮", optional=True)
+        from playwright.sync_api import TimeoutError
+        try:
+            if close is not None:
+                close.click()
+            else:
+                page.keyboard.press("Escape")
+            dialog.wait_for(state="hidden", timeout=self.timeout_ms)
+        except TimeoutError:
+            raise PublicationPaused("music_panel_open", "原音乐窗口尚未关闭，请关闭后恢复此计划") from None
+
+    def _uploaded_media_ids(self, page, kind):
+        if self.base_url != PLATFORM_URL:
+            return page.get_by_test_id("uploaded-media").evaluate_all(
+                "elements => elements.map(element => element.getAttribute('data-media-id'))")
+        if kind != "image":
+            return []
+        # Prefer the ordered editor thumbnails. Published editors can expose
+        # only their carousel. Object identity includes its storage bucket, and
+        # signed query parameters stay in Chrome.
+        images = page.locator("div[class^='container-'] > div[class^='img-'] > img")
+        if images.count() == 0:
+            images = page.locator("div[class^='carousel-'] img")
+        return images.evaluate_all("""elements => {
+            const ids = elements.map(element => {
+                if (!element.complete || !element.naturalWidth) return null;
+                try {
+                    const source = new URL(element.currentSrc || element.src);
+                    if (source.protocol !== 'https:' || !/^p[0-9]+-creator-media-private\\.douyin\\.com$/.test(source.hostname)) return null;
+                    const match = source.pathname.match(/^\\/(tos-cn-i-[a-z0-9-]+)\\/([a-f0-9]{32})(?:~|\\.|$)/);
+                    const id = match ? 'image.' + match[1] + '.' + match[2] : '';
+                    return id && id.length <= 256 ? id : null;
+                } catch { return null; }
+            });
+            return ids.every(Boolean) ? ids : [];
+        }""")
+
+    def _confirm_upload(self, page, *, timeout_ms=120000, can_cancel=True):
+        if self._media_kind == "image":
+            self._wait_image_upload(page, len(self._media_assets), timeout_ms=timeout_ms, can_cancel=can_cancel)
+        else:
+            self._wait_video_upload(page, timeout_ms=timeout_ms, can_cancel=can_cancel)
+        if self._checkpoint is not None:
+            media_ids = self._uploaded_media_ids(page, self._media_kind)
+            if self._media_kind == "image" and can_cancel and len(media_ids) != len(self._media_assets):
+                # The added count appears before the thumbnail loads its platform ID.
+                deadline = time.monotonic() + min(timeout_ms, 3000) / 1000
+                while len(media_ids) != len(self._media_assets) and time.monotonic() < deadline:
+                    self._wait(page, 100)
+                    media_ids = self._uploaded_media_ids(page, self._media_kind)
+            if len(media_ids) != len(self._media_assets) or not all(isinstance(value, str) and value for value in media_ids):
+                # Positive completion still permits this fresh submission. The
+                # local IDs cannot match a later platform observation for reuse.
+                media_ids = ["local." + asset["id"] for asset in self._media_assets]
+            self._checkpoint_event("upload_complete", {"media_evidence": {
+                "kind": self._media_kind, "media_ids": media_ids, "observed_at": _timestamp()}})
+
+    def _close_editor(self):
+        if self._owned_page is None:
+            return
+        self._editor.close_original(self._owned_page)
+        if self._checkpoint["page"] == self._owned_page:
+            self._checkpoint_event("page_closed", {"page": self._owned_page})
+        self._owned_page = None
+
+    def _finish_editor(self, page, *, submitting, succeeded, created_page=False):
+        if self._owned_page is None:
+            if created_page and page is not None:
+                try:
+                    page.close()
+                except Exception:
+                    pass
+            return
+        if submitting and not succeeded:
+            return
+        if not succeeded:
+            try:
+                if self._checkpoint["state"] == "uploading":
+                    self._confirm_upload(page, timeout_ms=1, can_cancel=False)
+                if self._checkpoint["state"] == "uploaded":
+                    return
+            except Exception:
+                pass
+        try:
+            self._close_editor()
+        except Exception:
+            # The durable pending/consumed page keeps the global slot until the
+            # worker can reconnect and confirm this exact document has ended.
+            pass
+
+    def _preview(self, page):
+        if self._on_preview is None or not self._preview_ready or time.monotonic() < self._next_preview_at:
+            return
+        try:
+            if not self._should_preview():
+                return
+            self._next_preview_at = time.monotonic() + 1
+            observed, allowed = urlsplit(page.url), urlsplit(self.base_url)
+            if (observed.scheme, observed.hostname, observed.port) != (allowed.scheme, allowed.hostname, allowed.port):
+                return
+            frame = page.screenshot(type="jpeg", quality=55, full_page=False, scale="css", timeout=500)
+            self._on_preview(frame)
+        except Exception:
+            # Preview delivery has no ownership over publication or its receipt.
+            try:
+                self._on_preview(None)
+            except Exception:
+                pass
+
+    def _wait(self, page, milliseconds, *, can_cancel=True):
+        remaining = milliseconds
+        while remaining > 0:
+            if can_cancel and self._should_cancel():
+                raise PublicationPaused("cancelled", "已在提交前停止，未点击平台发布按钮")
+            self._preview(page)
+            step = min(100, remaining)
+            page.wait_for_timeout(step)
+            remaining -= step
+        if can_cancel and self._should_cancel():
+            raise PublicationPaused("cancelled", "已在提交前停止，未点击平台发布按钮")
+
+    def _pause(self, page):
+        self._wait(page, random.uniform(self.action_delay_min_ms, self.action_delay_max_ms))
+
+    def _validate(self, snapshot, identity, publish_at):
+        if not isinstance(identity, dict) or not any(isinstance(identity.get(key), str) and identity[key].strip() for key in ("sec_uid", "handle")):
+            raise PublicationPaused("identity_missing", "请先核验并登记账号公开 sec_uid 或抖音号，昵称不能用作身份凭据")
+        if not isinstance(snapshot, dict) or snapshot.get("kind") not in {"image", "video"}:
+            raise PublicationPaused("content_invalid", "请选择图文或视频作品")
+        assets = snapshot.get("assets")
+        if not isinstance(assets, list) or not assets or (snapshot["kind"] == "video" and len(assets) != 1):
+            raise PublicationPaused("content_invalid", "图文需要图片，视频作品需要且只能包含一个视频文件")
+        files = []
+        for asset in assets:
+            raw = asset.get("path") if isinstance(asset, dict) else None
+            if not isinstance(raw, str) or not Path(raw).is_absolute() or not Path(raw).is_file():
+                raise PublicationPaused("asset_missing", "发布素材不存在或不是已验证的本机绝对路径")
+            files.append(raw)
+        body = snapshot.get("description_body", snapshot.get("body", ""))
+        title = snapshot.get("platform_title", "")
+        if not isinstance(body, str) or not isinstance(title, str):
+            raise PublicationPaused("content_invalid", "发布文案和平台标题需要为文本")
+        try:
+            tags = normalize_tags(snapshot.get("tags", []))
+        except ValueError:
+            raise PublicationPaused("content_invalid", "话题标签格式无效") from None
+        try:
+            caption, title = publication_copy(body, tags, title)
+        except ValueError as exc:
+            raise PublicationPaused(getattr(exc, "code", "content_invalid"), str(exc)) from None
+        publication = snapshot.get("publication", {"mode": "immediate"})
+        scheduled = self._publication_time(publication, publish_at)
+        if scheduled is not None:
+            current = datetime.now(LOCAL_TIMEZONE)
+            if not self._schedule_minute_allowed(scheduled, current):
+                # The worker's provisional minute may have aged while Chrome
+                # connected. Keep the day if it still offers a valid minute.
+                try:
+                    resolve_platform_time(publication, current=current)
+                except ValueError:
+                    raise PublicationPaused("schedule_invalid", "已确认日期超出平台预约窗口，请重新安排") from None
+        skip_short_title = "description_body" in snapshot and not title
+        return files, caption, None if skip_short_title else title, scheduled
+
+    def _publication_time(self, publication, publish_at):
+        scheduled = None
+        if not isinstance(publication, dict):
+            raise PublicationPaused("schedule_invalid", "发布日期意图无效")
+        if publication.get("mode") == "platform_scheduled":
+            try:
+                scheduled = datetime.fromisoformat(publish_at)
+                if scheduled.tzinfo is None:
+                    raise ValueError
+                scheduled = scheduled.astimezone(LOCAL_TIMEZONE)
+                if scheduled.second or scheduled.microsecond or scheduled.date().isoformat() != publication.get("date"):
+                    raise ValueError
+                if publication.get("time") is not None and scheduled.strftime("%H:%M") != publication["time"]:
+                    raise ValueError
+            except (TypeError, ValueError):
+                raise PublicationPaused("schedule_invalid", "平台预约时间须包含时区、精确到分钟并属于已确认日期") from None
+        elif publication.get("mode") != "immediate" or publish_at is not None:
+            raise PublicationPaused("schedule_invalid", "立即发布不能携带平台预约时间")
+        return scheduled
+
+    @staticmethod
+    def _schedule_minute_allowed(scheduled, current=None, *, previously_selected=False):
+        return platform_minute_allowed(scheduled, current or datetime.now(LOCAL_TIMEZONE), previously_selected=previously_selected)
+
+    def _one(self, page, choices, label, *, visible=True, optional=False):
+        deadline = time.monotonic() + self.timeout_ms / 1000
+        while True:
+            for choice in choices:
+                locator = choice.filter(visible=True) if visible else choice
+                count = locator.count()
+                if count == 1:
+                    return locator
+                if count > 1:
+                    raise PublicationPaused("page_ambiguous", f"{label}无法唯一识别，已暂停以免操作错误位置")
+            if optional:
+                return None
+            if time.monotonic() >= deadline:
+                raise PublicationPaused("page_changed", f"未找到{label}，请人工核对当前平台页面")
+            self._wait(page, 100)
+
+    def _check_identity(self, page, expected):
+        deadline = time.monotonic() + self.timeout_ms / 1000
+        while True:
+            found = self._visible_identity(page)
+            matched = False
+            for key in ("sec_uid", "handle"):
+                value = expected.get(key)
+                if not isinstance(value, str) or not value.strip():
+                    continue
+                observed = {item.casefold() for item in found[key]} if key == "handle" else found[key]
+                expected_value = value.strip().casefold() if key == "handle" else value.strip()
+                if observed and observed != {expected_value}:
+                    raise PublicationPaused("identity_mismatch", "当前浏览器账号与计划的公开身份不符，已停止投稿")
+                matched = matched or bool(found[key])
+            if matched:
+                return
+            if time.monotonic() >= deadline:
+                raise PublicationPaused("identity_unverifiable", "页面没有可核验的当前账号公开标识，请人工确认身份")
+            self._wait(page, 100)
+
+    def _visible_identity(self, page):
+        login = page.get_by_role("button", name=re.compile(r"^(扫码登录|立即登录|登录)$")).filter(visible=True)
+        if login.count() or re.search(r"/(?:login|passport)(?:/|\?|$)", page.url):
+            raise PublicationPaused("login_required", "账号未登录或登录已失效，请在专用档案中重新登录")
+        challenge = page.get_by_text(re.compile(r"^(请完成安全验证|请完成验证|安全验证|拖动滑块完成验证)$")).filter(visible=True)
+        if challenge.count():
+            raise PublicationPaused("verification_required", "平台要求人工验证，请在此账号的创作者中心处理，再从发布队列手动继续。尚未提交。")
+        found = read_current_account_identity(page, base_url=self.base_url)
+        if found.get("login_required"):
+            raise PublicationPaused("login_required", "当前账号未登录，请在该账号的专用浏览器中重新登录后手动恢复计划")
+        if found["ambiguous"]:
+            return {"sec_uid": set(), "handle": set()}
+        return {"sec_uid": found["sec_uid"], "handle": found["handle"]}
+
+    def _upload(self, page, files, kind):
+        specific = page.locator(f"input[type='file'][accept*='{kind}']")
+        uploader = specific if specific.count() else page.locator("input[type='file']")
+        control = self._one(page, [uploader], "素材上传控件", visible=False)
+        if len(files) > 1 and control.get_attribute("multiple") is None:
+            raise PublicationPaused("upload_multiple_unavailable", "当前页面无法确认多图上传能力，请人工核对")
+        self._pause(page)
+        control.set_input_files(files)
+        self._caption_editor(page)
+
+    def _wait_video_upload(self, page, *, timeout_ms=120000, can_cancel=True):
+        deadline = time.monotonic() + timeout_ms / 1000
+        media = page.locator("[class^='long-card']")
+        while True:
+            if can_cancel and self._should_cancel():
+                raise PublicationPaused("cancelled", "视频上传已停止，尚未尝试点击发布")
+            failed = media.get_by_text(re.compile(r"^上传失败(?:[，,：:。 ].*)?$"), exact=True).filter(visible=True)
+            if failed.count():
+                raise PublicationPaused("upload_failed", "平台显示视频上传失败，已暂停，尚未尝试点击发布")
+            pending = (page.get_by_role("progressbar").filter(visible=True).count()
+                       or media.get_by_text("取消上传", exact=True).filter(visible=True).count())
+            # A removed progress node can mean the editor is still processing.
+            # Require the media panel's positive completion control each time.
+            complete = media.get_by_text(re.compile(r"^(重新上传|替换视频)$"), exact=True).filter(visible=True)
+            if complete.count() == 1 and not pending:
+                return
+            if time.monotonic() >= deadline:
+                raise PublicationPaused("upload_timeout", "视频上传尚未完成或无法确认完成，已暂停，尚未尝试点击发布")
+            self._wait(page, 100, can_cancel=can_cancel)
+
+    def _wait_image_upload(self, page, expected_count, *, timeout_ms=120000, can_cancel=True):
+        deadline = time.monotonic() + timeout_ms / 1000
+        while True:
+            if can_cancel and self._should_cancel():
+                raise PublicationPaused("cancelled", "图片上传已停止，尚未尝试点击发布")
+            counts = page.locator("div[class^='info-']").evaluate_all("""elements => elements.flatMap(element => {
+                if (!element.getClientRects().length || getComputedStyle(element).visibility === 'hidden') return [];
+                const ownText = [...element.childNodes].filter(node => node.nodeType === Node.TEXT_NODE)
+                    .map(node => node.textContent).join('').trim();
+                const match = ownText.match(/^已添加\\s*(\\d+)\\s*张图片$/);
+                return match ? [Number(match[1])] : [];
+            })""")
+            pending = (page.get_by_role("progressbar").filter(visible=True).count()
+                       or page.get_by_text("取消上传", exact=True).filter(visible=True).count()
+                       or page.get_by_text(re.compile(r"^\s*\d+\s*/\s*\d+\s*取消上传\s*$")).filter(visible=True).count())
+            if counts == [expected_count] and not pending:
+                return
+            if time.monotonic() >= deadline:
+                if pending:
+                    # Only this editor's explicit 0% / 0-of-N transfer panel
+                    # qualifies for another upload. Generic bars never do.
+                    panel = page.locator("div[class^='phone-screen-'] div[class^='container-info-']").filter(
+                        has=page.get_by_text("0%", exact=True)).filter(
+                        has=page.get_by_text(re.compile(rf"^0\s*/\s*{expected_count}\s*取消上传$"))).filter(visible=True)
+                    if not counts and panel.count() == 1:
+                        raise PublicationPaused("image_upload_stalled",
+                            f"抖音图片上传超时，进度仍为 0%，已完成 0/{expected_count} 张，尚未尝试点击发布")
+                    detail = "平台仍显示上传进度"
+                elif not counts:
+                    detail = "平台尚未显示已添加的图片数量"
+                elif len(counts) == 1:
+                    detail = f"平台显示已添加 {counts[0]} 张图片"
+                else:
+                    detail = "页面显示多处图片数量，无法确认本次上传"
+                raise PublicationPaused("upload_timeout", f"{detail}，本条需要 {expected_count} 张。已暂停，尚未尝试点击发布")
+            self._wait(page, 100, can_cancel=can_cancel)
+
+    def _caption_editor(self, page):
+        # Anchor to the editor structure so placeholder updates and node
+        # replacement keep using the same description lookup.
+        return self._one(page, [page.locator("div.zone-container[contenteditable='true']"),
+            page.get_by_test_id("caption"),
+            page.get_by_role("textbox", name=re.compile("作品描述|作品简介|发布文案")),
+            page.get_by_placeholder(re.compile("作品描述|作品简介")),
+            page.locator("[contenteditable='true'][data-placeholder*='描述'], [contenteditable='true'][data-placeholder*='作品']")], "作品描述输入框")
+
+    def _short_title_field(self, page, required):
+        return self._one(page, [page.get_by_test_id("platform-title"),
+            page.get_by_label(re.compile("作品标题|发布标题")),
+            page.get_by_placeholder(re.compile("作品标题"))], "平台短标题输入框", optional=not required)
+
+    def _fill(self, page, caption, title):
+        if title is not None:
+            title_field = self._short_title_field(page, bool(title))
+            if title_field is not None:
+                self._pause(page)
+                title_field.fill(title)
+        editor = self._caption_editor(page)
+        self._pause(page)
+        if editor.evaluate("element => element.isContentEditable") is True:
+            # The creator rich-text editor serializes a multiline insertText
+            # differently from real paragraph input, adding literal asterisks.
+            editor.press("ControlOrMeta+A")
+            editor.press("Backspace")
+            for index, line in enumerate(caption.replace("\r\n", "\n").split("\n")):
+                if index:
+                    editor.press("Enter")
+                editor.press_sequentially(line)
+            editor.press("Escape")
+        else:
+            editor.fill(caption)
+
+    def _confirm_copy(self, page, caption, title, *, kind=None):
+        title_field = self._short_title_field(page, bool(title))
+        if title_field is not None and title_field.input_value() != (title or ""):
+            message = ("编辑页的可选标题框已有文字，请清空后继续。" if title is None
+                       else "平台标题读回与确认内容不一致")
+            raise PublicationPaused("content_unconfirmed", message)
+        editor = self._caption_editor(page)
+        actual, zone = self._caption_readback(editor)
+        expected = caption.replace("\r\n", "\n").strip()
+        if actual.replace("\r\n", "\n").strip() != expected:
+            raise PublicationPaused("content_unconfirmed", "发布文案读回与确认内容不一致")
+        if zone:
+            # Require rendering for image paragraph input, which previously
+            # inserted a literal character at the description/topic boundary.
+            self._confirm_caption_preview(page, caption, title=title or "", required=kind == "image" and "\n" in expected)
+
+    def _confirm_caption_preview(self, page, caption, *, title="", required):
+        screens = page.locator("div[class^='phone-screen-']").filter(
+            has=page.get_by_text(re.compile(r"^预览(图文|视频)$"), exact=True)).filter(visible=True)
+        # The observed image preview prefixes a nonempty short title with its
+        # own full stop, including when the description itself is empty.
+        preview_title = title + ("" if title.endswith("。") else "。") if title else ""
+        expected = (preview_title + caption).replace("\r\n", "\n").strip()
+        # The preview has also been observed flattening paragraph boundaries
+        # to spaces. The editor readback still requires the original paragraphs.
+        presented = expected.replace("\n", " ")
+        deadline = time.monotonic() + min(self.timeout_ms, 5000) / 1000
+        observed_text = False
+        while True:
+            count = screens.count()
+            if count > 1:
+                raise PublicationPaused("page_ambiguous", "平台文案预览无法唯一识别")
+            if count == 1:
+                text = screens.locator("div[class^='input-text-'] > span")
+                text_count = text.count()
+                if text_count > 1:
+                    raise PublicationPaused("page_ambiguous", "平台文案预览无法唯一识别")
+                if text_count == 0 and not expected:
+                    return
+                if text_count == 1:
+                    actual = (text.text_content() or "").replace("\r\n", "\n").strip()
+                    if actual == expected or actual == presented:
+                        return
+                    observed_text = observed_text or bool(actual)
+            if not required and not observed_text:
+                return
+            if time.monotonic() >= deadline:
+                if not observed_text:
+                    raise PublicationPaused("content_unconfirmed", "平台文案预览尚未就绪，尚未点击发布，请稍后重试")
+                raise PublicationPaused("content_unconfirmed", "平台预览文案与确认内容不一致，请核对后继续")
+            self._wait(page, 100)
+
+    @classmethod
+    def _caption_text(cls, editor):
+        return cls._caption_readback(editor)[0]
+
+    @staticmethod
+    def _caption_readback(editor):
+        reading = editor.evaluate("""element => {
+            if (/^(INPUT|TEXTAREA)$/.test(element.tagName)) return {value: element.value};
+            const zone = element.matches('div.zone-container[contenteditable="true"]');
+            const nodes = [...element.childNodes];
+            if (!zone || !nodes.length ||
+                !nodes.every(node => node.nodeType === Node.ELEMENT_NODE && node.matches('div.ace-line[data-node="true"]'))) {
+                return {value: element.innerText, zone};
+            }
+            // Committing a hashtag turns it into a non-editable widget. Its
+            // caret anchor and padding are rendered but absent in the preview.
+            function topicText(leaf) {
+                const rect = leaf.firstElementChild;
+                if (leaf.childNodes.length !== 1 || !rect?.matches('span[data-rect-container="true"]')
+                    || rect.childNodes.length !== 2) return leaf.innerText;
+                const anchor = rect.firstChild, chip = rect.lastChild;
+                if (!anchor.matches?.('span[data-zero-space="true"]') || anchor.textContent !== '\\u200b'
+                    || !chip.matches?.('span[contenteditable="false"][data-fake-text]')) return leaf.innerText;
+                const label = chip.querySelector(':scope > div[data-mention="#"] > span');
+                const topic = label?.innerText;
+                return topic?.startsWith('#') && leaf.innerText === '\\u200b\\u00a0' + topic + '\\u00a0'
+                    ? topic : leaf.innerText;
+            }
+            return {lines: nodes.map(line => {
+                const wrapper = line.firstElementChild;
+                const leaf = wrapper?.lastElementChild;
+                const marker = leaf?.firstElementChild;
+                const terminalEnter = line.childNodes.length === 1 &&
+                    wrapper?.matches('div[data-line-wrapper="true"]') && wrapper.lastChild === leaf &&
+                    leaf?.matches('span[data-leaf="true"]') && leaf.childNodes.length === 1 &&
+                    marker?.matches('span[data-string="true"][data-enter="true"]') &&
+                    marker.childElementCount === 0 && marker.textContent === '\\u200b';
+                let text = line.innerText;
+                if (line.childNodes.length === 1 && wrapper?.matches('div[data-line-wrapper="true"]')) {
+                    const leaves = [...wrapper.childNodes];
+                    if (leaves.every(node => node.matches?.('span[data-leaf="true"]'))
+                        && leaves.map(node => node.innerText).join('') === text) {
+                        text = leaves.map(topicText).join('');
+                    }
+                }
+                return {text, terminal_enter: Boolean(terminalEnter)};
+            })};
+        }""")
+        if "value" in reading:
+            return reading["value"], reading.get("zone") is True
+        lines = []
+        for line in reading["lines"]:
+            text = line["text"]
+            # Only the independently identified platform end marker is omitted.
+            # User zero-width characters remain in their original text leaves.
+            if line["terminal_enter"] and text.endswith("\u200b"):
+                text = text[:-1]
+            lines.append(text)
+        return "\n".join(lines), True
+
+    def _music(self, page, category):
+        """Retry one local interaction failure without drawing another song.
+
+        Browser/identity/editor failures retain their own classification. Only
+        bounded music waits on a still usable editor may leave this item paused
+        while the serial worker continues with another item.
+        """
+        from playwright.sync_api import Error, TimeoutError
+        state = {"selected_name": "", "apply_attempted": False,
+                 "operation": "open", "retry_count": 0, "started_at": time.perf_counter()}
+        labels = {"open": "打开音乐窗口", "category": "切换音乐分类", "search": "搜索音乐",
+                  "candidates": "读取音乐列表", "hover": "定位所选音乐", "apply": "使用音乐",
+                  "confirm": "确认音乐", "close": "关闭音乐窗口", "readback": "核对已选音乐"}
+        for retry in range(2):
+            state["retry_count"] = retry
+            try:
+                return self._music_attempt(page, category, state)
+            except (Error, PublicationPaused) as exc:
+                local_wait = isinstance(exc, TimeoutError) or getattr(exc, "code", "") in {
+                    "page_changed", "music_panel_open"}
+                diagnostic = {"operation": state["operation"], "error_type": type(exc).__name__,
+                    "elapsed_ms": int((time.perf_counter() - state["started_at"]) * 1000),
+                    "retry_count": retry, "music_name": state["selected_name"], "category": category}
+                if not local_wait:
+                    if isinstance(exc, PublicationPaused):
+                        exc.diagnostic = diagnostic
+                        raise
+                    raise self._operation_failed("select_music", exc, state["started_at"], retry,
+                                                 timeout=False, page_closed=page.is_closed() is True,
+                                                 diagnostic=diagnostic) from None
+                # These checks run only on failure, before a retry or a local
+                # pause. A disconnected browser cannot become a music timeout.
+                try:
+                    self._confirm_music_editor(page)
+                except PublicationPaused as invalid:
+                    invalid.diagnostic = diagnostic
+                    raise
+                except Error as invalid:
+                    diagnostic["error_type"] = type(invalid).__name__
+                    raise self._operation_failed("select_music", invalid, state["started_at"], retry,
+                                                 timeout=isinstance(invalid, TimeoutError), page_closed=page.is_closed() is True,
+                                                 diagnostic=diagnostic) from None
+                if retry:
+                    action = labels[state["operation"]]
+                    song = f"（{state['selected_name']}）" if state["selected_name"] else ""
+                    raise PublicationPaused("music_interaction_timeout",
+                        f"{action}{song}超时，自动重试1次仍未完成；该条已暂停，继续后续稿件",
+                        diagnostic=diagnostic) from None
+                self._wait(page, 100)
+
+    def _confirm_music_editor(self, page):
+        observed, allowed = urlsplit(page.url), urlsplit(self.base_url)
+        if page.is_closed() or ((observed.scheme, observed.hostname, observed.port) !=
+                                (allowed.scheme, allowed.hostname, allowed.port)):
+            raise PublicationPaused("editor_connection_interrupted", "音乐操作中断，原发布页面已关闭或离开创作者平台")
+        owned = getattr(self, "_owned_page", None)
+        editor = getattr(self, "_editor", None)
+        if owned is not None and editor is not None:
+            found = editor.lookup(owned)
+            if found.status != "owned" or found.page is not page:
+                raise PublicationPaused("editor_connection_interrupted", "音乐操作中断，原发布文档已变化或暂不可读")
+        expected = getattr(self, "_music_expected_identity", None)
+        if expected:
+            self._check_identity(page, expected)
+        self._caption_editor(page)
+
+    def _music_attempt(self, page, category, state):
+        if state["retry_count"]:
+            # A click can be accepted before Playwright reports its timeout.
+            # Read back the frozen target before attempting another use click.
+            state["operation"] = "readback"
+            if state["apply_attempted"] and self._read_selected_music(page, state["selected_name"], optional=True):
+                state["operation"] = "close"
+                self._dismiss_music(page)
+                return {"name": state["selected_name"], "category": category}
+            state["operation"] = "close"
+            self._dismiss_music(page)
+        state["operation"] = "open"
+        opener = self._one(page, [page.get_by_test_id("music-open"),
+            page.locator("span[class^='action-']").filter(has_text=re.compile(r"^\s*(选择音乐|添加音乐|更换音乐|修改音乐)\s*$")),
+            page.get_by_role("button", name=re.compile(r"^(选择音乐|添加音乐|更换音乐|修改音乐)$"))], "选择音乐按钮")
+        self._pause(page)
+        opener.click()
+        dialog = self._one(page, [page.get_by_test_id("music-dialog"),
+            page.locator(".semi-sidesheet[class*='music-side-sheet-'] .semi-sidesheet-content"), page.get_by_role("dialog"),
+            page.locator("[class*='music-modal'], [class*='musicModal'], [class*='music-drawer']")], "音乐选择窗口")
+        state["operation"] = "category"
+        category_control = self._select_music_category(page, dialog, category)
+        state["operation"] = "search"
+        search = self._one(page, [dialog.get_by_role("searchbox"), dialog.get_by_placeholder(re.compile("搜索音乐|搜索歌曲"))], "音乐搜索框", optional=True)
+        query = state["selected_name"]
+        if search is not None and (query or search.input_value()):
+            self._pause(page)
+            search.fill(query)
+            search.press("Enter")
+        state["operation"] = "candidates"
+        observed_rows = self._observed_music_rows(dialog)
+        rows = dialog.get_by_test_id("music-track").or_(observed_rows).or_(dialog.locator("[class*='music-item'], [class*='musicItem']")).filter(visible=True)
+        target = state["selected_name"]
+        if target:
+            rows = rows.filter(has=page.get_by_text(target, exact=True))
+        deadline = time.monotonic() + self.timeout_ms / 1000
+        candidates = self._available_music_rows(page, rows)
+        while not candidates:
+            if time.monotonic() >= deadline:
+                message = f"「{category}」中已抽到的曲目暂不可用" if target else f"「{category}」中没有可用曲目"
+                raise PublicationPaused("music_not_found", f"{message}，该条已暂停")
+            self._wait(page, 100)
+            candidates = self._available_music_rows(page, rows)
+        _, selected_name = candidates[0] if target else random.choice(candidates)
+        if not selected_name or (target and selected_name != target):
+            raise PublicationPaused("music_unconfirmed", "未能确认抽到的曲名")
+        state["selected_name"] = selected_name
+        # Candidates may have been indexed before a virtual list re-render.
+        # Resolve the unique song again by its exact public title, never nth().
+        try:
+            row = self._one(page, [rows.filter(has=page.get_by_text(selected_name, exact=True))], "所选音乐")
+        except PublicationPaused as exc:
+            if exc.code == "page_ambiguous":
+                raise PublicationPaused("music_unconfirmed", "分类中有多首同名音乐，未能确认本次所选，该条已暂停") from None
+            raise
+        state["operation"] = "hover"
+        row.hover()
+        self._pause(page)
+        if not self._music_category_is_selected(category_control):
+            raise PublicationPaused("music_category_unconfirmed", "音乐分类已变化，该条已暂停，请核对后重试")
+        state["operation"] = "apply"
+        apply = self._one(page, [row.get_by_role("button", name=re.compile(r"^(使用|选择|添加)$"))], "使用音乐按钮")
+        state["apply_attempted"] = True
+        apply.click()
+        if dialog.is_visible():
+            state["operation"] = "confirm"
+            confirm = self._one(page, [dialog.get_by_role("button", name=re.compile(r"^(确定|确认|完成)$"))], "音乐确认按钮", optional=True)
+            if confirm is not None:
+                self._pause(page)
+                confirm.click()
+        state["operation"] = "close"
+        dialog.wait_for(state="hidden", timeout=self.timeout_ms)
+        state["operation"] = "readback"
+        if not self._read_selected_music(page, selected_name):
+            raise PublicationPaused("music_unconfirmed", "页面未确认应用所选音乐，请人工核对")
+        return {"name": selected_name, "category": category}
+
+    def _read_selected_music(self, page, name, *, optional=False):
+        music_container = page.locator("div[class^='container-'][class*='container-del-']").filter(
+            has=page.locator("span[class^='action-']").filter(has_text=re.compile(r"^\s*修改音乐\s*$")))
+        selected = self._one(page, [page.get_by_test_id("selected-music"),
+            music_container.locator("span[class^='sub-desc-title-']"),
+            page.locator("[class*='selected-music'], [class*='selectedMusic'], [class*='music-info']")], "已选音乐", optional=optional)
+        if selected is None:
+            return False
+        readback = selected.inner_text().strip()
+        return bool(readback == name or selected.get_by_text(name, exact=True).filter(visible=True).count()
+                    or re.fullmatch(r"(?:已选音乐|音乐)\s*[:：]\s*" + re.escape(name), readback))
+
+    @staticmethod
+    def _observed_music_rows(dialog):
+        return dialog.locator("div[class^='card-container-']:has(> div[class^='card-wrapper-'])"
+                              ":has([class^='song-name-']):has(button[class*='apply-btn-'])").filter(visible=True)
+
+    @staticmethod
+    def _music_category_is_selected(control):
+        return control.evaluate("""element => {
+            const selected = element.getAttribute('aria-selected');
+            return selected !== null ? selected === 'true' : /(?:^|[-_\\s])(active|selected)(?:$|[-_\\s])/.test(element.className);
+        }""")
+
+    def _select_music_category(self, page, dialog, category):
+        control = self._one(page, [dialog.get_by_role("tab", name=category, exact=True),
+            dialog.get_by_role("button", name=category, exact=True), dialog.get_by_text(category, exact=True)], "音乐分类")
+        previous = []
+        rows = self._observed_music_rows(dialog)
+        if not self._music_category_is_selected(control) and rows.count():
+            previous = rows.element_handles()
+        try:
+            self._pause(page)
+            control.click()
+            deadline = time.monotonic() + self.timeout_ms / 1000
+            while not self._music_category_is_selected(control):
+                if time.monotonic() >= deadline:
+                    raise PublicationPaused("music_category_unconfirmed", "页面未确认切换至所选音乐分类，请核对后重试")
+                self._wait(page, 100)
+            # The observed Semi list removes its old rows before loading the
+            # new category. Its bottom infinite-scroll spinner can stay visible.
+            while any(row.evaluate("element => element.isConnected && element.getClientRects().length > 0 && getComputedStyle(element).visibility !== 'hidden'") for row in previous):
+                if time.monotonic() >= deadline:
+                    raise PublicationPaused("music_category_unconfirmed", "音乐列表尚未完成分类切换，请核对后重试")
+                self._wait(page, 100)
+        finally:
+            for row in previous:
+                row.dispose()
+        return control
+
+    def _available_music_rows(self, page, rows):
+        candidates = []
+        for row in rows.all():
+            title = self._one(page, [row.get_by_test_id("music-title"), row.locator("[class^='song-name-']"),
+                row.get_by_role("heading"), row.locator("[class*='title']")], "音乐名称", optional=True)
+            if title is None:
+                continue
+            name = title.inner_text().strip()
+            button = self._one(page, [row.locator("button[class*='apply-btn-']").filter(has_text=re.compile(r"^\s*使用\s*$")),
+                row.get_by_role("button", name=re.compile(r"^(使用|选择|添加)$"), include_hidden=True)],
+                "使用音乐按钮", visible=False, optional=True)
+            if name and button is not None and button.is_enabled():
+                candidates.append((row, name))
+        return candidates
+
+    def _prepare_schedule(self, page, publication, scheduled, stage):
+        result = stage("scheduling")
+        if result is not None and not isinstance(result, dict):
+            raise PublicationPaused("schedule_invalid", "预约阶段返回了无法核对的时间数据")
+        if result is not None and "platform_publish_at" in result:
+            scheduled = self._publication_time(publication, result["platform_publish_at"])
+        elif scheduled is not None and not publication.get("time") and not self._schedule_minute_allowed(scheduled):
+            try:
+                scheduled = self._publication_time(publication, resolve_platform_time(publication, current=datetime.now(LOCAL_TIMEZONE)))
+            except ValueError:
+                raise PublicationPaused("schedule_invalid", "已确认日期超出平台预约窗口，请重新安排") from None
+        if publication.get("time") and scheduled is not None:
+            self._schedule(page, scheduled, fixed_minute=True)
+        else:
+            self._schedule(page, scheduled)
+        return scheduled
+
+    def _schedule(self, page, scheduled, *, fixed_minute=False):
+        label = "定时发布" if scheduled else "立即发布"
+        toggle = self._one(page, [page.get_by_role("radio", name=label, exact=True),
+            page.get_by_label(label, exact=True), page.get_by_text(label, exact=True)], label + "选项")
+        checkable = (toggle.get_attribute("role") in {"radio", "checkbox"}
+                     or toggle.get_attribute("type") in {"radio", "checkbox"})
+        timeout = min(self.timeout_ms, 1500)
+
+        def selected():
+            if checkable:
+                return toggle.is_checked(timeout=timeout)
+            # A text match can be the label or a child of a custom radio.
+            # Use its associated control's state, never the label text alone.
+            return toggle.evaluate("""element => {
+                const input = element.closest('label')?.control;
+                if (input?.matches('input[type="radio"],input[type="checkbox"]')) return input.checked;
+                const control = element.closest('[role="radio"],[role="checkbox"]');
+                return control?.getAttribute('aria-checked') === 'true';
+            }""", timeout=timeout) is True
+
+        if not selected():
+            self._pause(page)
+            if checkable:
+                toggle.check()
+            else:
+                toggle.click()
+            deadline = time.monotonic() + timeout / 1000
+            while not selected():
+                if time.monotonic() >= deadline:
+                    raise PublicationPaused("schedule_unconfirmed", f"页面未确认“{label}”，尚未点击发布")
+                self._wait(page, 100)
+        if scheduled is None:
+            return
+        if not self._schedule_minute_allowed(scheduled, previously_selected=fixed_minute):
+            raise PublicationPaused("schedule_invalid", "准备期间已超出平台预约窗口，请重新确认该日期的有效分钟")
+        control = self._schedule_control(page)
+        value = scheduled.strftime("%Y-%m-%dT%H:%M")
+        self._pause(page)
+        control.fill(value if control.get_attribute("type") == "datetime-local" else value.replace("T", " "))
+        control.press("Tab")
+        self._confirm_schedule_control(control, scheduled)
+
+    def _schedule_control(self, page):
+        return self._one(page, [page.get_by_test_id("publish-datetime"),
+            page.locator(".semi-datepicker-input input[placeholder='日期和时间']"),
+            page.get_by_label(re.compile("预约时间|发布时间")),
+            page.get_by_placeholder(re.compile("选择日期和时间|选择发布时间"))], "平台预约时间输入框")
+
+    @staticmethod
+    def _confirm_schedule_control(control, scheduled):
+        if (control.input_value().replace("T", " ").strip() != scheduled.strftime("%Y-%m-%d %H:%M")
+                or control.evaluate("e => e.getAttribute('aria-invalid') === 'true' || e.validity?.valid === false") is True):
+            raise PublicationPaused("schedule_unconfirmed", "平台预约时间读回不一致，未点击发布")
+
+    def _submit(self, page, stage, scheduled, music, *, refresh_schedule=None, on_accepted=None, fixed_minute=False):
+        def ensure_legal_minute():
+            nonlocal scheduled, refresh_schedule
+            if scheduled is None or self._schedule_minute_allowed(scheduled, previously_selected=fixed_minute):
+                return False
+            if refresh_schedule is not None:
+                previous_day = scheduled.date()
+                scheduled = refresh_schedule(scheduled)
+                refresh_schedule = None
+                if scheduled is not None and scheduled.date() == previous_day and self._schedule_minute_allowed(scheduled):
+                    return True
+            raise PublicationPaused("schedule_invalid", "平台预约分钟已超出当前窗口，尚未点击发布")
+
+        self._pause(page)
+        ensure_legal_minute()
+        button = self._one(page, [page.get_by_test_id("publish-submit"),
+            page.get_by_role("button", name="发布", exact=True)], "发布按钮")
+        button.click(trial=True)
+        signals = []
+        armed = False
+
+        def observed(source, text):
+            if armed and source["page"] == page and source["frame"] == page.main_frame and text == "发布成功" and not signals:
+                accepted_at = _timestamp()
+                result = {"submitted_at": accepted_at, "selected_music": music,
+                          "evidence": {"kind": "success_toast", "text": text, "observed_at": accepted_at}}
+                if scheduled is not None:
+                    result["platform_publish_at"] = scheduled.isoformat(timespec="seconds")
+                signals.append(result)
+                if on_accepted is not None:
+                    on_accepted(result)
+
+        binding = "__publication_success_" + uuid4().hex
+        page.expose_binding(binding, observed)
+        # Capture even a short-lived toast before an immediate management-page
+        # redirect. Observe only visible confirmation UI, never storage/network.
+        stale = page.evaluate("""name => {
+            const visible = el => el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden';
+            const success = () => [...document.querySelectorAll('[role="status"],[role="alert"],[data-testid="publication-success"],[class*="toast"],[class*="message"]')]
+              .some(el => visible(el) && (el.textContent.trim() === '发布成功' || [...el.querySelectorAll('span,div,p')].some(child => visible(child) && child.textContent.trim() === '发布成功')));
+            const stale = success();
+            const observer = new MutationObserver(() => { if(success()) { window[name]('发布成功'); observer.disconnect(); } });
+            observer.observe(document.documentElement,{childList:true,subtree:true,characterData:true,attributes:true});
+            return stale;
+        }""", binding)
+        if stale:
+            raise PublicationPaused("stale_confirmation", "页面已存在旧的发布成功提示，无法作为本次投稿凭据")
+        if ensure_legal_minute():
+            button.click(trial=True)
+            ensure_legal_minute()
+        if fixed_minute:
+            self._confirm_schedule_control(self._schedule_control(page), scheduled)
+        stage("submitting")
+        armed = True
+        try:
+            button.click()
+            deadline = time.monotonic() + self.timeout_ms / 1000
+            while not signals and time.monotonic() < deadline:
+                self._wait(page, 100, can_cancel=False)
+        except Exception:
+            if not signals:
+                raise SubmissionUncertain("已尝试点击发布，但连接或页面中断；请先核对平台是否收到投稿，不能直接重发") from None
+        if not signals:
+            raise SubmissionUncertain("已尝试点击发布，但未观察到明确发布成功提示；请先核对，不能直接重发")
+        return signals[0]

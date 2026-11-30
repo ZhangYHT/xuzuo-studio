@@ -1,0 +1,34 @@
+<Window Classes="dialog" xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Xuzuo.Desktop"
+        x:Class="Xuzuo.Desktop.QueueScheduleWindow" x:DataType="vm:QueueScheduleViewModel"
+        Title="设置执行方式" Width="680" MinWidth="590" SizeToContent="Height"
+        WindowStartupLocation="CenterOwner">
+  <Grid Margin="24,18" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="10">
+    <TextBlock Text="设置执行方式" Classes="heading" />
+    <StackPanel Grid.Row="1" Spacing="3">
+      <TextBlock Text="{Binding WorkLabel}" FontWeight="SemiBold" TextWrapping="Wrap" />
+      <TextBlock Text="{Binding AccountLabel}" Classes="muted" TextWrapping="Wrap" />
+    </StackPanel>
+    <TextBlock Grid.Row="2" Text="该渠道的定时发布由本机执行。保存安排后，返回队列点击「开始本条」。"
+               TextWrapping="Wrap" />
+    <CheckBox Grid.Row="3" Content="软件端定时发布" IsChecked="{Binding SoftwareScheduled, Mode=TwoWay}"
+              IsEnabled="{Binding CanUseControls}" />
+    <StackPanel Grid.Row="4" Spacing="6" IsVisible="{Binding SoftwareScheduled}" IsEnabled="{Binding CanUseControls}">
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <CalendarDatePicker SelectedDate="{Binding SelectedDate, Mode=TwoWay}" DisplayDateStart="{Binding FirstDate}"
+                            DisplayDate="{Binding CalendarMonth, Mode=OneWay}" SelectedDateFormat="Custom"
+                            CustomDateFormatString="yyyy-MM-dd" PlaceholderText="选择执行日期" AutomationProperties.Name="本机执行日期" />
+        <TimePicker SelectedTime="{Binding SelectedTime, Mode=TwoWay}" ClockIdentifier="24HourClock"
+                    AutomationProperties.Name="本机执行时间" />
+      </StackPanel>
+      <TextBlock Text="{Binding TimeHint}" Classes="muted" TextWrapping="Wrap" />
+    </StackPanel>
+    <TextBlock Grid.Row="5" Text="{Binding Error}" TextWrapping="Wrap" Classes="muted" />
+    <StackPanel Grid.Row="6" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button Content="关闭" Command="{Binding CancelCommand}" IsEnabled="{Binding CanUseControls}" />
+      <Button Content="保存为立即发布计划" Command="{Binding SaveImmediateCommand}" IsEnabled="{Binding CanUseControls}" />
+      <Button Content="保存定时安排" Command="{Binding SaveScheduleCommand}" IsVisible="{Binding SoftwareScheduled}" Classes="primary" />
+    </StackPanel>
+  </Grid>
+</Window>

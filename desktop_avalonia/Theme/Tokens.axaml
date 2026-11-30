@@ -1,0 +1,198 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <ResourceDictionary.ThemeDictionaries>
+    <ResourceDictionary x:Key="Light">
+      <SolidColorBrush x:Key="Surface" Color="#FCF9F1" />
+      <SolidColorBrush x:Key="SurfaceLowest" Color="#FFFFFF" />
+      <SolidColorBrush x:Key="SurfaceLow" Color="#F6F3EB" />
+      <SolidColorBrush x:Key="SurfaceContainer" Color="#F1EEE5" />
+      <SolidColorBrush x:Key="SurfaceHigh" Color="#EBE8DF" />
+      <SolidColorBrush x:Key="SurfaceHighest" Color="#E5E2D9" />
+      <SolidColorBrush x:Key="OnSurface" Color="#1D1B16" />
+      <SolidColorBrush x:Key="OnSurfaceVariant" Color="#44483D" />
+      <SolidColorBrush x:Key="OnSurfaceMuted" Color="#8A8F80" />
+      <SolidColorBrush x:Key="Outline" Color="#C3C9BA" />
+      <SolidColorBrush x:Key="OutlineStrong" Color="#A6AC9C" />
+      <SolidColorBrush x:Key="OutlineVariant" Color="#E4E1D6" />
+      <SolidColorBrush x:Key="Primary" Color="#3B53C7" />
+      <SolidColorBrush x:Key="PrimaryHover" Color="#3246B0" />
+      <SolidColorBrush x:Key="PrimaryPressed" Color="#293A96" />
+      <SolidColorBrush x:Key="OnPrimary" Color="#FFFFFF" />
+      <SolidColorBrush x:Key="PrimaryContainer" Color="#DCD8FF" />
+      <SolidColorBrush x:Key="PrimaryContainerHover" Color="#D2CDFC" />
+      <SolidColorBrush x:Key="PrimaryContainerPressed" Color="#C6C0F7" />
+      <SolidColorBrush x:Key="OnPrimaryContainer" Color="#001655" />
+      <SolidColorBrush x:Key="SecondaryContainer" Color="#E3E2EC" />
+      <SolidColorBrush x:Key="OnSecondaryContainer" Color="#1A192D" />
+      <SolidColorBrush x:Key="Tertiary" Color="#A93625" />
+      <SolidColorBrush x:Key="TertiaryContainer" Color="#FFC7AF" />
+      <SolidColorBrush x:Key="TertiaryContainerHover" Color="#F7B9A0" />
+      <SolidColorBrush x:Key="OnTertiaryContainer" Color="#430000" />
+      <SolidColorBrush x:Key="Success" Color="#3E6B4A" />
+      <SolidColorBrush x:Key="SuccessContainer" Color="#DBEBD9" />
+      <SolidColorBrush x:Key="Warning" Color="#8A5A16" />
+      <SolidColorBrush x:Key="WarningContainer" Color="#F7E5C4" />
+      <SolidColorBrush x:Key="Danger" Color="#A8402F" />
+      <SolidColorBrush x:Key="DangerContainer" Color="#F8DCD4" />
+      <SolidColorBrush x:Key="DangerContainerHover" Color="#F3CCC1" />
+      <SolidColorBrush x:Key="DangerContainerPressed" Color="#EBB9AC" />
+      <SolidColorBrush x:Key="NavHover" Color="#EDEAE0" />
+      <SolidColorBrush x:Key="NavSelected" Color="#DCD8FF" />
+      <SolidColorBrush x:Key="NavSelectedText" Color="#001655" />
+      <SolidColorBrush x:Key="InverseSurface" Color="#302E27" />
+      <SolidColorBrush x:Key="InverseOnSurface" Color="#F5F2E9" />
+      <SolidColorBrush x:Key="Scrim" Color="#000000" Opacity="0.42" />
+      <SolidColorBrush x:Key="CardShadow" Color="#1A1D1B16" />
+      <SolidColorBrush x:Key="TreeViewItemBackgroundSelected" Color="#DCD8FF" />
+      <SolidColorBrush x:Key="TreeViewItemBackgroundPointerOver" Color="#EDEAE0" />
+      <SolidColorBrush x:Key="TreeViewItemForegroundSelected" Color="#001655" />
+      <SolidColorBrush x:Key="TreeViewItemForeground" Color="#44483D" />
+      <Color x:Key="SystemAccentColorSecondary">#3B53C7</Color>
+      <Color x:Key="SystemAccentColorTertiary">#A93625</Color>
+      <SolidColorBrush x:Key="CheckBoxForegroundUnchecked" Color="#1D1B16" />
+      <SolidColorBrush x:Key="CheckBoxForegroundChecked" Color="#1D1B16" />
+      <SolidColorBrush x:Key="CheckBoxStroke" Color="#A6AC9C" />
+      <SolidColorBrush x:Key="RadioButtonForeground" Color="#1D1B16" />
+      <SolidColorBrush x:Key="CalendarDatePickerBackground" Color="#FFFDF7" />
+
+      <!-- Fluent control surfaces -->
+      <SolidColorBrush x:Key="TextControlBackground" Color="#FFFDF7" />
+      <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#FFFFFF" />
+      <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#FFFFFF" />
+      <SolidColorBrush x:Key="TextControlBorderBrush" Color="#DCD9CE" />
+      <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#BFC4B5" />
+      <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#3B53C7" />
+      <SolidColorBrush x:Key="TextControlForeground" Color="#1D1B16" />
+      <SolidColorBrush x:Key="TextControlPlaceholderForeground" Color="#8A8F80" />
+      <SolidColorBrush x:Key="ComboBoxBackground" Color="#FFFDF7" />
+      <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver" Color="#FFFFFF" />
+      <SolidColorBrush x:Key="ComboBoxBackgroundPressed" Color="#F6F3EB" />
+      <SolidColorBrush x:Key="ComboBoxBorderBrush" Color="#DCD9CE" />
+      <SolidColorBrush x:Key="ComboBoxBorderBrushPointerOver" Color="#BFC4B5" />
+      <SolidColorBrush x:Key="ComboBoxForeground" Color="#1D1B16" />
+      <SolidColorBrush x:Key="ComboBoxDropDownBackground" Color="#FFFDF7" />
+      <SolidColorBrush x:Key="ComboBoxItemBackgroundPointerOver" Color="#F1EEE5" />
+      <SolidColorBrush x:Key="ComboBoxItemBackgroundSelected" Color="#DCD8FF" />
+      <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillChecked" Color="#3B53C7" />
+      <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPointerOver" Color="#3246B0" />
+      <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPressed" Color="#293A96" />
+      <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeChecked" Color="#3B53C7" />
+      <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundChecked" Color="#FFFFFF" />
+      <SolidColorBrush x:Key="ProgressBarForeground" Color="#3B53C7" />
+      <SolidColorBrush x:Key="SystemControlHighlightAccentBrush" Color="#3B53C7" />
+      <Color x:Key="SystemAccentColor">#3B53C7</Color>
+      <Color x:Key="SystemAccentColorLight1">#5568D6</Color>
+      <Color x:Key="SystemAccentColorLight2">#7081E3</Color>
+      <Color x:Key="SystemAccentColorLight3">#8B9AEF</Color>
+      <Color x:Key="SystemAccentColorDark1">#2F45B2</Color>
+      <Color x:Key="SystemAccentColorDark2">#24379E</Color>
+      <Color x:Key="SystemAccentColorDark3">#1A2989</Color>
+      <!-- compatibility aliases used by the pre-redesign views -->
+      <SolidColorBrush x:Key="Paper" Color="#FCF9F1" />
+      <SolidColorBrush x:Key="Panel" Color="#F6F3EB" />
+      <SolidColorBrush x:Key="Rail" Color="#F1EEE5" />
+      <SolidColorBrush x:Key="Ink" Color="#1D1B16" />
+      <SolidColorBrush x:Key="MutedInk" Color="#44483D" />
+      <SolidColorBrush x:Key="Rule" Color="#DCD9CE" />
+      <SolidColorBrush x:Key="Accent" Color="#3B53C7" />
+      <SolidColorBrush x:Key="Signal" Color="#ED6950" />
+    </ResourceDictionary>
+    <ResourceDictionary x:Key="Dark">
+      <SolidColorBrush x:Key="Surface" Color="#15130C" />
+      <SolidColorBrush x:Key="SurfaceLowest" Color="#0E0D08" />
+      <SolidColorBrush x:Key="SurfaceLow" Color="#1D1B16" />
+      <SolidColorBrush x:Key="SurfaceContainer" Color="#212019" />
+      <SolidColorBrush x:Key="SurfaceHigh" Color="#2C2A23" />
+      <SolidColorBrush x:Key="SurfaceHighest" Color="#37352D" />
+      <SolidColorBrush x:Key="OnSurface" Color="#EBE8DF" />
+      <SolidColorBrush x:Key="OnSurfaceVariant" Color="#C3C9BA" />
+      <SolidColorBrush x:Key="OnSurfaceMuted" Color="#9AA091" />
+      <SolidColorBrush x:Key="Outline" Color="#4C4A3E" />
+      <SolidColorBrush x:Key="OutlineStrong" Color="#6D6B5C" />
+      <SolidColorBrush x:Key="OutlineVariant" Color="#34322A" />
+      <SolidColorBrush x:Key="Primary" Color="#BBBBFF" />
+      <SolidColorBrush x:Key="PrimaryHover" Color="#CDCDff" />
+      <SolidColorBrush x:Key="PrimaryPressed" Color="#DEDEFF" />
+      <SolidColorBrush x:Key="OnPrimary" Color="#062979" />
+      <SolidColorBrush x:Key="PrimaryContainer" Color="#233D9F" />
+      <SolidColorBrush x:Key="PrimaryContainerHover" Color="#2B46AE" />
+      <SolidColorBrush x:Key="PrimaryContainerPressed" Color="#334FB8" />
+      <SolidColorBrush x:Key="OnPrimaryContainer" Color="#DCD8FF" />
+      <SolidColorBrush x:Key="SecondaryContainer" Color="#3B4760" />
+      <SolidColorBrush x:Key="OnSecondaryContainer" Color="#D9E2FE" />
+      <SolidColorBrush x:Key="Tertiary" Color="#FFA68C" />
+      <SolidColorBrush x:Key="TertiaryContainer" Color="#852316" />
+      <SolidColorBrush x:Key="TertiaryContainerHover" Color="#972C1D" />
+      <SolidColorBrush x:Key="OnTertiaryContainer" Color="#FFC7AF" />
+      <SolidColorBrush x:Key="Success" Color="#9FD3AC" />
+      <SolidColorBrush x:Key="SuccessContainer" Color="#1F3A28" />
+      <SolidColorBrush x:Key="Warning" Color="#F0C48A" />
+      <SolidColorBrush x:Key="WarningContainer" Color="#3B2B12" />
+      <SolidColorBrush x:Key="Danger" Color="#FFB4A2" />
+      <SolidColorBrush x:Key="DangerContainer" Color="#48201A" />
+      <SolidColorBrush x:Key="DangerContainerHover" Color="#55271F" />
+      <SolidColorBrush x:Key="DangerContainerPressed" Color="#5F2E25" />
+      <SolidColorBrush x:Key="NavHover" Color="#26241C" />
+      <SolidColorBrush x:Key="NavSelected" Color="#233D9F" />
+      <SolidColorBrush x:Key="NavSelectedText" Color="#E4E0FF" />
+      <SolidColorBrush x:Key="InverseSurface" Color="#E9E6DC" />
+      <SolidColorBrush x:Key="InverseOnSurface" Color="#2B2A23" />
+      <SolidColorBrush x:Key="Scrim" Color="#000000" Opacity="0.62" />
+      <SolidColorBrush x:Key="CardShadow" Color="#40000000" />
+      <SolidColorBrush x:Key="TreeViewItemBackgroundSelected" Color="#233D9F" />
+      <SolidColorBrush x:Key="TreeViewItemBackgroundPointerOver" Color="#26241C" />
+      <SolidColorBrush x:Key="TreeViewItemForegroundSelected" Color="#DCD8FF" />
+      <SolidColorBrush x:Key="TreeViewItemForeground" Color="#C3C9BA" />
+      <Color x:Key="SystemAccentColorSecondary">#BBBBFF</Color>
+      <Color x:Key="SystemAccentColorTertiary">#FFA68C</Color>
+      <SolidColorBrush x:Key="CheckBoxForegroundUnchecked" Color="#EBE8DF" />
+      <SolidColorBrush x:Key="CheckBoxForegroundChecked" Color="#EBE8DF" />
+      <SolidColorBrush x:Key="CheckBoxStroke" Color="#6D6B5C" />
+      <SolidColorBrush x:Key="RadioButtonForeground" Color="#EBE8DF" />
+      <SolidColorBrush x:Key="CalendarDatePickerBackground" Color="#1D1B16" />
+
+      <SolidColorBrush x:Key="TextControlBackground" Color="#1D1B16" />
+      <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#26241C" />
+      <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#26241C" />
+      <SolidColorBrush x:Key="TextControlBorderBrush" Color="#3B392F" />
+      <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#4F4D41" />
+      <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#BBBBFF" />
+      <SolidColorBrush x:Key="TextControlForeground" Color="#EBE8DF" />
+      <SolidColorBrush x:Key="TextControlPlaceholderForeground" Color="#9AA091" />
+      <SolidColorBrush x:Key="ComboBoxBackground" Color="#1D1B16" />
+      <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver" Color="#26241C" />
+      <SolidColorBrush x:Key="ComboBoxBackgroundPressed" Color="#2C2A23" />
+      <SolidColorBrush x:Key="ComboBoxBorderBrush" Color="#3B392F" />
+      <SolidColorBrush x:Key="ComboBoxBorderBrushPointerOver" Color="#4F4D41" />
+      <SolidColorBrush x:Key="ComboBoxForeground" Color="#EBE8DF" />
+      <SolidColorBrush x:Key="ComboBoxDropDownBackground" Color="#1D1B16" />
+      <SolidColorBrush x:Key="ComboBoxItemBackgroundPointerOver" Color="#2C2A23" />
+      <SolidColorBrush x:Key="ComboBoxItemBackgroundSelected" Color="#233D9F" />
+      <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillChecked" Color="#BBBBFF" />
+      <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPointerOver" Color="#CDCDff" />
+      <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPressed" Color="#DEDEFF" />
+      <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeChecked" Color="#BBBBFF" />
+      <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundChecked" Color="#062979" />
+      <SolidColorBrush x:Key="ProgressBarForeground" Color="#BBBBFF" />
+      <SolidColorBrush x:Key="SystemControlHighlightAccentBrush" Color="#BBBBFF" />
+      <Color x:Key="SystemAccentColor">#BBBBFF</Color>
+      <Color x:Key="SystemAccentColorLight1">#C7C7FF</Color>
+      <Color x:Key="SystemAccentColorLight2">#D3D3FF</Color>
+      <Color x:Key="SystemAccentColorLight3">#DFDFFF</Color>
+      <Color x:Key="SystemAccentColorDark1">#ABABF2</Color>
+      <Color x:Key="SystemAccentColorDark2">#9B9BE6</Color>
+      <Color x:Key="SystemAccentColorDark3">#8B8BDA</Color>
+      <SolidColorBrush x:Key="Paper" Color="#15130C" />
+      <SolidColorBrush x:Key="Panel" Color="#1D1B16" />
+      <SolidColorBrush x:Key="Rail" Color="#212019" />
+      <SolidColorBrush x:Key="Ink" Color="#EBE8DF" />
+      <SolidColorBrush x:Key="MutedInk" Color="#C3C9BA" />
+      <SolidColorBrush x:Key="Rule" Color="#3B392F" />
+      <SolidColorBrush x:Key="Accent" Color="#BBBBFF" />
+      <SolidColorBrush x:Key="Signal" Color="#FFA68C" />
+    </ResourceDictionary>
+  </ResourceDictionary.ThemeDictionaries>
+
+  <FontFamily x:Key="AppFontFamily">fonts:Inter#Inter, avares://Xuzuo.Desktop/Assets/Fonts#Noto Sans SC</FontFamily>
+  <FontFamily x:Key="ContentControlThemeFontFamily">fonts:Inter#Inter, avares://Xuzuo.Desktop/Assets/Fonts#Noto Sans SC</FontFamily>
+</ResourceDictionary>

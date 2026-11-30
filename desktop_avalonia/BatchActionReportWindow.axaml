@@ -1,0 +1,34 @@
+<Window Classes="dialog" xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Xuzuo.Desktop"
+        x:Class="Xuzuo.Desktop.BatchActionReportWindow" x:DataType="vm:BatchActionReport"
+        Title="{Binding Title}" Width="770" Height="455" MinWidth="560" MinHeight="340" WindowStartupLocation="CenterOwner">
+  <Grid Margin="22,18" RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="9">
+    <TextBlock Text="{Binding Title}" Classes="heading" />
+    <TextBlock Grid.Row="1" Text="{Binding Summary}" Classes="muted" TextWrapping="Wrap" />
+    <Border Grid.Row="2" Background="{DynamicResource Rail}" Padding="11,7">
+      <Grid ColumnDefinitions="2*,1.1*,1.5*,2.4*" ColumnSpacing="10">
+        <TextBlock Text="记录" />
+        <TextBlock Grid.Column="1" Text="账号" />
+        <TextBlock Grid.Column="2" Text="结果" />
+        <TextBlock Grid.Column="3" Text="说明" />
+      </Grid>
+    </Border>
+    <ListBox Grid.Row="3" Classes="records" ItemsSource="{Binding Rows}" AutomationProperties.Name="批量处理结果"
+             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+      <ListBox.ItemTemplate>
+        <DataTemplate x:DataType="vm:BatchActionReportRow">
+          <Border Padding="11,7" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource Rule}">
+            <Grid ColumnDefinitions="2*,1.1*,1.5*,2.4*" ColumnSpacing="10">
+              <TextBlock Text="{Binding Item}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Item}" />
+              <TextBlock Grid.Column="1" Text="{Binding Account}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Account}" />
+              <TextBlock Grid.Column="2" Text="{Binding Outcome}" TextWrapping="Wrap" />
+              <TextBlock Grid.Column="3" Text="{Binding Reason}" TextWrapping="Wrap" Classes="muted" />
+            </Grid>
+          </Border>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+    <Button Grid.Row="4" Content="关闭" Click="CloseReport" HorizontalAlignment="Right" />
+  </Grid>
+</Window>

@@ -1,0 +1,91 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Xuzuo.Desktop"
+             x:Class="Xuzuo.Desktop.AccountManagementView" x:DataType="vm:AccountManagementViewModel">
+  <UserControl.Styles>
+    <Style Selector="TextBlock.account-cell">
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+  </UserControl.Styles>
+  <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" RowSpacing="10">
+    <Grid ColumnDefinitions="*,128,Auto" ColumnSpacing="9">
+      <TextBox Text="{Binding Search, Mode=TwoWay}" PlaceholderText="搜索昵称、抖音号或备注"
+               AutomationProperties.Name="搜索账号" />
+      <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding StatusFilters}"
+                SelectedItem="{Binding StatusFilter, Mode=TwoWay}" AutomationProperties.Name="账号状态筛选" />
+      <Button Grid.Column="2" Content="{Binding AddCaption}" Classes="primary" Click="AddClicked"
+              IsEnabled="{Binding CanAdd}" />
+    </Grid>
+    <Border Grid.Row="1" Background="{DynamicResource Rail}" Padding="10,7">
+      <Grid ColumnDefinitions="2.05*,1.35*,1.25*,1.35*,1.35*,0.7*,1.35*" ColumnSpacing="9">
+        <TextBlock Classes="account-cell" Text="渠道 / 昵称" />
+        <TextBlock Grid.Column="1" Classes="account-cell" Text="账号标识" />
+        <TextBlock Grid.Column="2" Classes="account-cell" Text="登录状态" />
+        <TextBlock Grid.Column="3" Classes="account-cell" Text="上次核验" />
+        <TextBlock Grid.Column="4" Classes="account-cell" Text="最近更新" />
+        <TextBlock Grid.Column="5" Classes="account-cell" Text="账号状态" />
+        <TextBlock Grid.Column="6" Classes="account-cell" Text="采集联动" />
+      </Grid>
+    </Border>
+    <Grid Grid.Row="2">
+      <ListBox Classes="records" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected, Mode=TwoWay}"
+               AutomationProperties.Name="账号列表">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:ManagedAccountRow">
+            <Border BorderBrush="{DynamicResource Rule}" BorderThickness="0,0,0,1" Padding="10,7">
+              <Grid ColumnDefinitions="2.05*,1.35*,1.25*,1.35*,1.35*,0.7*,1.35*" ColumnSpacing="9">
+                <Grid ColumnDefinitions="34,*" ColumnSpacing="8">
+                  <Border Width="34" Height="34" VerticalAlignment="Center" Background="{DynamicResource Rail}" CornerRadius="2" ClipToBounds="True">
+                    <Grid>
+                      <TextBlock Text="{Binding Initial}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                 FontWeight="SemiBold" IsVisible="{Binding !HasAvatar}" />
+                      <Image Source="{Binding Avatar}" IsVisible="{Binding HasAvatar}" Width="34" Height="34" Stretch="UniformToFill" />
+                    </Grid>
+                  </Border>
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                    <TextBlock Text="{Binding Name}" Classes="account-cell" FontWeight="SemiBold" ToolTip.Tip="{Binding Name}" />
+                    <TextBlock Text="{Binding Platform}" Classes="account-cell muted" />
+                  </StackPanel>
+                </Grid>
+                <TextBlock Grid.Column="1" Text="{Binding Handle}" Classes="account-cell" ToolTip.Tip="{Binding Handle}" />
+                <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="2">
+                  <TextBlock Text="{Binding Login}" Classes="account-cell" ToolTip.Tip="{Binding Login}" />
+                  <TextBlock Text="{Binding BrowserState}" Classes="account-cell muted" ToolTip.Tip="{Binding Item.BrowserStatusError}" />
+                </StackPanel>
+                <StackPanel Grid.Column="3" VerticalAlignment="Center" Spacing="2">
+                  <TextBlock Text="{Binding VerifiedAt}" Classes="account-cell" ToolTip.Tip="{Binding VerifiedAt}" />
+                  <TextBlock Text="{Binding LastVerification}" Classes="account-cell muted" />
+                </StackPanel>
+                <TextBlock Grid.Column="4" Text="{Binding UpdatedAt}" Classes="account-cell muted" ToolTip.Tip="{Binding UpdatedAt}" />
+                <TextBlock Grid.Column="5" Text="{Binding Status}" Classes="account-cell" />
+                <TextBlock Grid.Column="6" Text="{Binding CollectionBinding}" Classes="account-cell"
+                           ToolTip.Tip="{Binding CollectionBinding}" />
+              </Grid>
+            </Border>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+      <TextBlock Text="{Binding EmptyLabel}" IsVisible="{Binding ShowEmpty}"
+                 HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" Classes="muted" />
+    </Grid>
+    <WrapPanel Grid.Row="3" Orientation="Horizontal" ItemSpacing="7" LineSpacing="6">
+      <Button Content="登录抖音" Command="{Binding OpenCommand}" CommandParameter="open" IsEnabled="{Binding CanOpen}" />
+      <Button Content="访问主页" Command="{Binding OpenCommand}" CommandParameter="open-homepage" IsEnabled="{Binding CanOpen}" />
+      <Button Content="创作者中心" Command="{Binding OpenCommand}" CommandParameter="open-creator" IsEnabled="{Binding CanOpen}" />
+      <Button Content="采集绑定" Click="CollectionBindingClicked" IsEnabled="{Binding CanConfigureCollection}" />
+      <Button Content="{Binding ToggleCaption}" Command="{Binding ToggleCommand}" IsEnabled="{Binding CanToggle}" />
+      <Button Content="移入回收站" Click="RecycleClicked" IsEnabled="{Binding CanRecycle}" />
+    </WrapPanel>
+    <Grid Grid.Row="4" ColumnDefinitions="Auto,*" ColumnSpacing="12">
+      <TextBlock Text="{Binding CountLabel}" Classes="muted" />
+      <StackPanel Grid.Column="1" Spacing="3">
+        <TextBlock Text="{Binding ChromeRequirement}" IsVisible="{Binding NeedsChrome}" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding RecycleReason}" Classes="muted" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding LoadError}" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
+      </StackPanel>
+    </Grid>
+  </Grid>
+</UserControl>

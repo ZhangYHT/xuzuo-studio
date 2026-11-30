@@ -1,0 +1,31 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>虚构作品详情</title>
+<style>body{font:16px sans-serif;margin:20px;background:#eee}article{width:700px;background:white;padding:20px}article>img,video{display:block;width:640px;height:360px;object-fit:contain;background:#123}header{padding:8px;background:#ddd}[hidden]{display:none!important}.avatar{width:40px;height:40px}dialog{position:fixed;inset:50px;background:white}</style>
+<header data-testid="current-account">当前浏览器用户 抖音号：fixture_handle</header>
+<article data-testid="work-detail" aria-label="作品详情">
+<div data-testid="work-author"><a href="https://www.douyin.com/user/fixture_sec_uid" rel="author">虚构作品作者</a><span>抖音号：fixture_handle</span></div>
+<h1>虚构作品内容</h1><p>本地截图验证示例</p><div id="media"></div>
+</article>
+<script>
+const parts=location.pathname.split('/').filter(Boolean),scenario=parts[0],kind=parts[1],id=parts[2];
+const article=document.querySelector('article'),author=document.querySelector('[data-testid=work-author]');
+article.dataset.postId=scenario==='wrong-container'?'2222222222222222222':id;
+if(['handle-only','profile-wrong-handle'].includes(scenario))author.querySelector('span').remove();
+if(scenario==='wrong-author'){author.querySelector('a').href='https://www.douyin.com/user/a_different_author';author.querySelector('span').textContent='抖音号：another_handle';}
+if(scenario==='no-author')author.remove();
+if(scenario==='private'){article.hidden=true;const p=document.createElement('p');p.textContent='当前作品不可见';document.body.append(p);}
+if(scenario==='hidden')article.hidden=true;
+if(scenario==='offscreen')article.style.transform='translateY(2500px)';
+if(scenario==='login'){const modal=document.createElement('dialog');modal.setAttribute('aria-label','登录');modal.textContent='请登录';document.body.append(modal);modal.showModal();}
+if(kind==='video'){
+ const canvas=document.createElement('canvas');canvas.width=640;canvas.height=360;
+ const ctx=canvas.getContext('2d');function draw(){ctx.fillStyle='#134567';ctx.fillRect(0,0,640,360);ctx.fillStyle='white';ctx.font='32px sans-serif';ctx.fillText('FICTITIOUS VIDEO FRAME',50,170);}
+ draw();setInterval(draw,100);
+ const video=document.createElement('video');video.muted=true;video.autoplay=true;video.playsInline=true;video.srcObject=canvas.captureStream(10);document.querySelector('#media').append(video);video.play();
+}else{
+ const image=document.createElement('img');image.alt='虚构图文图片';
+ image.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#215c73"/><text x="40" y="170" fill="white" font-size="30">FICTITIOUS IMAGE CONTENT</text></svg>');
+ document.querySelector('#media').append(image);
+}
+if(scenario==='no-media')document.querySelector('#media').hidden=true;
+if(scenario==='changed-after-capture')setTimeout(()=>history.replaceState(null,'',location.pathname.replace(id,'2222222222222222222')),300);
+</script></html>

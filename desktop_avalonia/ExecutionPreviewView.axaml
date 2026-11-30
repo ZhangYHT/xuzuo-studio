@@ -1,0 +1,14 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Xuzuo.Desktop" x:Class="Xuzuo.Desktop.ExecutionPreviewView" x:DataType="vm:ExecutionPreviewViewModel">
+  <Border Classes="previewPane">
+    <StackPanel Spacing="10">
+      <TextBlock Text="执行画面" Classes="label" />
+      <TextBlock Text="{Binding CurrentWork}" FontWeight="600" MaxLines="2" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
+      <Border CornerRadius="10" ClipToBounds="True" Background="{DynamicResource SurfaceHigh}">
+        <Image Source="{Binding Frame}" IsVisible="{Binding HasFrame}" Height="155" Stretch="Uniform" />
+      </Border>
+      <ProgressBar Minimum="0" Maximum="100" Value="{Binding Progress, Mode=OneWay}" />
+      <TextBlock Text="{Binding ProgressLabel}" Classes="caption" TextWrapping="Wrap" />
+    </StackPanel>
+  </Border>
+</UserControl>

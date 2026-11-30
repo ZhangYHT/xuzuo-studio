@@ -1,0 +1,38 @@
+<Window Classes="dialog" xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Xuzuo.Desktop"
+        x:Class="Xuzuo.Desktop.ResolvePublicationWindow" x:DataType="vm:PublicationReconciliationViewModel"
+        Title="核对投稿结果" Width="640" MinWidth="510" SizeToContent="Height"
+        WindowStartupLocation="CenterOwner">
+  <Grid Margin="24,18" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="10">
+    <TextBlock Text="核对投稿结果" Classes="heading" />
+    <Grid Grid.Row="1" RowDefinitions="Auto,Auto" RowSpacing="3">
+      <TextBlock Text="{Binding WorkLabel}" TextWrapping="Wrap" FontWeight="SemiBold" />
+      <TextBlock Grid.Row="1" Text="{Binding AccountLabel}" TextWrapping="Wrap" Classes="muted" />
+    </Grid>
+
+    <StackPanel Grid.Row="2" Spacing="8">
+      <TextBlock Text="{Binding Problem}" IsVisible="{Binding HasProblem}" TextWrapping="Wrap" Classes="muted" />
+      <TextBlock Text="请在创作者后台查找这次投稿。结果未明确时，保留待核对可以避免重复投稿。" TextWrapping="Wrap" />
+      <Button Content="打开创作者后台" Command="{Binding OpenCreatorCommand}"
+              IsVisible="{Binding HasCreator}" IsEnabled="{Binding CanUseControls}" />
+    </StackPanel>
+    <StackPanel Grid.Row="3" Spacing="5" IsEnabled="{Binding CanChangeOutcome}">
+      <RadioButton GroupName="SubmissionOutcome" IsChecked="{Binding ReceivedConfirmed, Mode=TwoWay}"
+                   IsVisible="{Binding CanRecordReceived}"
+                   Content="我已在这个账号的创作者后台找到本次投稿。" />
+      <RadioButton GroupName="SubmissionOutcome" IsChecked="{Binding Confirmed, Mode=TwoWay}"
+                   Content="我已在创作者后台核对，确认平台未接收这次投稿。" />
+    </StackPanel>
+    <StackPanel Grid.Row="4" Spacing="4" IsVisible="{Binding Confirmed}">
+      <TextBlock Text="核对备注（选填）" Classes="muted" />
+      <TextBox Text="{Binding Note, Mode=TwoWay}" MaxLength="2000" Height="70" IsEnabled="{Binding CanChangeOutcome}"
+               TextWrapping="Wrap" AcceptsReturn="True" />
+    </StackPanel>
+    <TextBlock Grid.Row="5" Text="{Binding Message}" TextWrapping="Wrap" Classes="muted" />
+    <StackPanel Grid.Row="6" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button Content="保持待核对" Command="{Binding CancelCommand}" IsEnabled="{Binding CanUseControls}" />
+      <Button Content="{Binding ResolveLabel}" Command="{Binding ResolveCommand}" Classes="primary" />
+    </StackPanel>
+  </Grid>
+</Window>

@@ -1,0 +1,87 @@
+<Window Classes="dialog" xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Xuzuo.Desktop"
+        x:Class="Xuzuo.Desktop.PublishWindow" x:DataType="vm:PublicationArrangementViewModel"
+        Title="安排发布" Width="1000" Height="625" MinWidth="820" MinHeight="460"
+        WindowStartupLocation="CenterOwner">
+  <Grid Margin="24,18" RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="10">
+    <TextBlock Text="安排发布" Classes="heading" />
+    <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="14">
+      <StackPanel Spacing="4" VerticalAlignment="Center">
+        <TextBlock Text="勾选每条作品要发往的账号。每份投稿沿用作品保存的公开安排。"
+                   TextWrapping="Wrap" Classes="muted" />
+        <TextBlock IsVisible="{Binding RestrictionsUnavailable}" Text="暂未读取到已有计划。确认时仍会核对每个投稿目标。"
+                   TextWrapping="Wrap" Classes="muted" />
+      </StackPanel>
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" IsVisible="{Binding HasOtherPages}">
+        <Button Content="上一组账号" Command="{Binding PreviousAccountsCommand}" IsEnabled="{Binding HasPrevious}" />
+        <TextBlock Text="{Binding PageLabel}" VerticalAlignment="Center" Classes="muted" />
+        <Button Content="下一组账号" Command="{Binding NextAccountsCommand}" IsEnabled="{Binding HasNext}" />
+      </StackPanel>
+    </Grid>
+
+    <Border Grid.Row="2" Background="{DynamicResource Rail}" Padding="12,7">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock Text="作品 / 公开安排" FontWeight="SemiBold" VerticalAlignment="Center" />
+        <ItemsControl Grid.Column="1" ItemsSource="{Binding Columns}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:PublicationAccountColumn">
+              <StackPanel Width="134" Spacing="3" Margin="2,0">
+                <TextBlock Text="{Binding Account.Label}" TextTrimming="CharacterEllipsis" HorizontalAlignment="Center"
+                           FontWeight="SemiBold" ToolTip.Tip="{Binding Account.Label}" />
+                <Button Content="{Binding SelectionAction}" Command="{Binding ToggleCommand}"
+                        HorizontalAlignment="Center" Padding="8,3" />
+              </StackPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </Grid>
+    </Border>
+
+    <Border Grid.Row="3" Classes="panel">
+      <ListBox Classes="records" ItemsSource="{Binding Rows}" SelectionMode="Single">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:PublicationWorkRow">
+            <Border Padding="11,4" MinHeight="44" BorderBrush="{DynamicResource Rule}" BorderThickness="0,0,0,1">
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Spacing="2" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding Work.Label}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Work.Label}" />
+                  <TextBlock Text="{Binding Work.ScheduleLabel}" FontSize="12" Classes="muted" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+                <ItemsControl Grid.Column="1" ItemsSource="{Binding Choices}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:PublicationChoice">
+                      <Grid Width="134" Margin="2,0">
+                        <CheckBox IsChecked="{Binding IsChecked, Mode=TwoWay}" HorizontalAlignment="Center"
+                                  IsVisible="{Binding CanSelect}" VerticalAlignment="Center" AutomationProperties.Name="{Binding AccessibleName}" />
+                        <Button Content="{Binding RestrictionLabel}" Classes="textlink" Command="{Binding ViewExistingCommand}"
+                                IsVisible="{Binding CanViewExisting}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                ToolTip.Tip="退出本次尚未确认的安排，并在发布队列查看原计划。" />
+                        <TextBlock Text="{Binding RestrictionLabel}" IsVisible="{Binding ShowRestrictionLabel}" Classes="muted"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </Grid>
+            </Border>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </Border>
+
+    <Grid Grid.Row="4" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+      <TextBlock Text="{Binding SelectionSummary}" Classes="muted" VerticalAlignment="Center" />
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+        <Button Content="取消" Command="{Binding CancelCommand}" />
+        <Button Content="{Binding ConfirmLabel}" Command="{Binding ConfirmCommand}" Classes="primary" />
+      </StackPanel>
+    </Grid>
+  </Grid>
+</Window>

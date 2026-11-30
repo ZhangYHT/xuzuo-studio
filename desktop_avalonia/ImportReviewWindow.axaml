@@ -1,0 +1,88 @@
+<Window Classes="dialog" xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Xuzuo.Desktop"
+        x:Class="Xuzuo.Desktop.ImportReviewWindow" x:DataType="vm:ImportReviewViewModel"
+        Title="{Binding Caption}" Width="900" Height="590" MinWidth="580" MinHeight="500" WindowStartupLocation="CenterOwner">
+  <Window.Styles>
+    <Style Selector="TreeViewItem.library-drop-target">
+      <Setter Property="Background" Value="#DCE3FF" />
+      <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+    </Style>
+  </Window.Styles>
+  <Grid RowDefinitions="Auto,Auto,*,Auto,Auto,Auto" RowSpacing="10" Margin="22,18">
+    <TextBlock Classes="heading" Text="{Binding Caption}" />
+    <Grid Grid.Row="1" ColumnDefinitions="*,Auto">
+      <StackPanel Spacing="4">
+        <TextBlock Classes="subheading" Text="{Binding Summary}" />
+        <TextBlock Classes="muted" Text="{Binding Warnings}" ToolTip.Tip="{Binding Warnings}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" IsVisible="{Binding IsNewWork}" IsEnabled="{Binding CanReview}">
+          <TextBlock Text="保存到" VerticalAlignment="Center" />
+          <ComboBox Grid.Column="1" ItemsSource="{Binding WorkFolders}" SelectedItem="{Binding SelectedWorkFolder, Mode=TwoWay}"
+                    IsEnabled="{Binding ShowFiles}" AutomationProperties.Name="保存目录" HorizontalAlignment="Stretch" />
+        </Grid>
+      </StackPanel>
+      <Button Grid.Column="1" Content="全选／取消全选当前目录" Command="{Binding SelectAllCommand}" IsVisible="{Binding ShowFiles}" IsEnabled="{Binding CanReview}" VerticalAlignment="Center" />
+    </Grid>
+    <Grid Grid.Row="2" ColumnDefinitions="Auto,*" ColumnSpacing="12" IsVisible="{Binding ShowFiles}" IsEnabled="{Binding CanReview}">
+    <Border IsVisible="{Binding !IsNewWork}">
+      <vm:LibraryFoldersView x:Name="PreviewFolders" DataContext="{Binding FolderTree}" DragDrop.AllowDrop="True" />
+    </Border>
+    <ListBox Grid.Column="1" Classes="records" ItemsSource="{Binding Rows}" SelectedItem="{Binding SelectedRow, Mode=TwoWay}">
+      <ListBox.ItemTemplate>
+        <DataTemplate x:DataType="vm:ImportReviewRow">
+          <Grid ColumnDefinitions="35,22,2*,2*,2.6*" ColumnSpacing="7" Margin="8,5" Background="Transparent"
+                DragDrop.AllowDrop="True">
+            <CheckBox IsChecked="{Binding IsIncluded, Mode=TwoWay}" AutomationProperties.Name="{Binding Name}" />
+            <Border Grid.Column="1" Background="Transparent" PointerPressed="BeginDraftDrag" IsVisible="{Binding ShowGrip}"
+                    Cursor="SizeAll" ToolTip.Tip="{Binding DragHint}" AutomationProperties.Name="{Binding DragHint}">
+              <TextBlock Text="⠿" VerticalAlignment="Center" HorizontalAlignment="Center" />
+            </Border>
+            <TextBlock Grid.Column="2" VerticalAlignment="Center" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" TextTrimming="CharacterEllipsis" />
+            <TextBlock Grid.Column="3" VerticalAlignment="Center" Text="{Binding Folder}" ToolTip.Tip="{Binding Folder}" TextTrimming="CharacterEllipsis" />
+            <TextBlock Grid.Column="4" VerticalAlignment="Center" Text="{Binding Copy}" ToolTip.Tip="{Binding Copy}" TextTrimming="CharacterEllipsis" />
+          </Grid>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+    </Grid>
+    <ListBox Grid.Row="2" Classes="records" ItemsSource="{Binding Replacements}" IsVisible="{Binding HasReplacements}" IsEnabled="{Binding CanReview}">
+      <ListBox.ItemTemplate>
+        <DataTemplate x:DataType="vm:ImportReplacement">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="10,6">
+            <StackPanel>
+              <TextBlock Text="{Binding Source}" ToolTip.Tip="{Binding Source}" TextTrimming="CharacterEllipsis" />
+              <TextBlock Text="{Binding Reason}" Classes="muted" TextWrapping="Wrap" />
+            </StackPanel>
+            <ComboBox Grid.Column="1" ItemsSource="{Binding Options}" SelectedItem="{Binding SelectedOption, Mode=TwoWay}">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:ReplaceOption"><TextBlock Text="{Binding Label}" /></DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+          </Grid>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+    <WrapPanel Grid.Row="3" Orientation="Horizontal" ItemSpacing="8" LineSpacing="5"
+               IsVisible="{Binding ShowFiles}" IsEnabled="{Binding CanReview}">
+      <CheckBox Content="按目录合为图文" IsChecked="{Binding GroupImages, Mode=TwoWay}" IsVisible="{Binding !IsNewWork}" />
+      <Button Content="撤销移除" Command="{Binding UndoRemovalCommand}" IsEnabled="{Binding CanUndoRemoval}" />
+      <Button Content="移动到…" Click="ChooseFolder" IsEnabled="{Binding CanMoveToFolder}" IsVisible="{Binding !IsNewWork}" />
+      <Button Content="上移图片" Command="{Binding MoveUpCommand}" IsEnabled="{Binding CanMoveUp}" />
+      <Button Content="下移图片" Command="{Binding MoveDownCommand}" IsEnabled="{Binding CanMoveDown}" />
+      <ComboBox ItemsSource="{Binding CopyOptions}" SelectedItem="{Binding SelectedCopy, Mode=TwoWay}"
+                IsVisible="{Binding HasCopyOptions}" Width="210" PlaceholderText="选择合并稿的文案来源">
+        <ComboBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:ImportCopyOption">
+            <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Label}" />
+          </DataTemplate>
+        </ComboBox.ItemTemplate>
+      </ComboBox>
+    </WrapPanel>
+    <TextBlock Grid.Row="4" Text="{Binding Message}" ToolTip.Tip="{Binding Message}" Classes="muted"
+               TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+    <StackPanel Grid.Row="5" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button Content="关闭" Command="{Binding CancelCommand}" IsEnabled="{Binding CanDismiss}" />
+      <Button Content="{Binding ConfirmCaption}" Classes="primary" Command="{Binding ConfirmCommand}" IsEnabled="{Binding CanImport}" />
+    </StackPanel>
+  </Grid>
+</Window>
