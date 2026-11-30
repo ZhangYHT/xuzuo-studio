@@ -261,7 +261,7 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(config["accounts"], [])
         issued = {"endpoint": "https://192.0.2.20:18768", "device_id": "enrolled-fixture-device-0001",
                   "credential": "fixture-enrolled-only-never-real"}
-        with patch("workbench.integration.request_enrollment", return_value=issued) as enroll:
+        with patch("workbench.integration.request_enrollment", return_value=(issued, "b" * 64)) as enroll:
             enrolled_config, token = self.store.integration.connection()
         self.assertEqual(token, issued["credential"])
         self.assertEqual(enrolled_config["device_id"], issued["device_id"])
@@ -271,6 +271,7 @@ class IntegrationTests(unittest.TestCase):
         self.assertTrue(saved["credential_saved"])
         self.assertEqual(saved["device_id"], issued["device_id"])
         self.assertEqual(len(enroll.call_args_list), 1)
+        self.assertEqual(saved["tls_pin"], "b" * 64)
         self.assertFalse(self.bridge.calls)
         self.no_persisted_credential()
 
@@ -386,11 +387,17 @@ class IntegrationTests(unittest.TestCase):
                 opener = MagicMock()
                 opener.open.return_value.__enter__.return_value.read.return_value = b'{"accounts":[]}'
                 with patch.dict(os.environ, {"XUZUO_COLLECTION_CA": ""}), \
+                        patch("workbench.integration._peer_certificate_fingerprint", return_value="a" * 64), \
                         patch("workbench.integration.urllib.request.build_opener", return_value=opener) as build:
-                    request_bridge(endpoint, FIXTURE_TOKEN, "/v1/accounts")
+                    self.assertEqual(request_bridge(endpoint, FIXTURE_TOKEN, "/v1/accounts"), {"accounts": []})
                 handlers = build.call_args.args
-                self.assertEqual([h for h in handlers if isinstance(h, urllib.request.ProxyHandler)], [])
-                self.assertEqual([h for h in handlers if isinstance(h, urllib.request.HTTPSHandler)], [])
+                proxy = [handler for handler in handlers if isinstance(handler, urllib.request.ProxyHandler)]
+                https = [handler for handler in handlers if isinstance(handler, urllib.request.HTTPSHandler)]
+                self.assertEqual(len(proxy), 1)
+                self.assertEqual(proxy[0].proxies, {})
+                self.assertEqual(len(https), 1)
+                if endpoint.startswith("https://"):
+                    self.assertFalse(https[0]._context.check_hostname)
 
     def test_configuration_keeps_credential_in_memory_outside_sqlite_wal_and_state(self):
         # Pin a read snapshot so the writer's pages remain in WAL during inspection.

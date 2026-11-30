@@ -119,8 +119,9 @@ def _peer_certificate_fingerprint(response):
 
 def _bridge_response(endpoint, request, pin=None):
     ca_file = os.environ.get("XUZUO_COLLECTION_CA", "").strip()
+    secure = request.full_url.lower().startswith("https://")
     context = ssl.create_default_context(cafile=ca_file) if ca_file else ssl.create_default_context()
-    if not ca_file:
+    if secure and not ca_file:
         # LAN bridges use a self-signed certificate. The first enrollment pins its
         # SHA-256 fingerprint; later requests must present the same certificate.
         context.check_hostname = False
@@ -128,8 +129,8 @@ def _bridge_response(endpoint, request, pin=None):
     handlers = [NoRedirect(), urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context)]
     try:
         with urllib.request.build_opener(*handlers).open(request, timeout=15) as response:
-            fingerprint = None if ca_file else _peer_certificate_fingerprint(response)
-            if not ca_file:
+            fingerprint = _peer_certificate_fingerprint(response) if secure and not ca_file else None
+            if secure and not ca_file:
                 if pin and fingerprint != pin:
                     raise DomainError("采集服务证书与已登记指纹不一致，请联系管理员", "bridge_certificate_mismatch", 409)
                 if not pin and fingerprint is None:
