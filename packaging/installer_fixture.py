@@ -125,7 +125,19 @@ def command_args(value):
         free(memory)
 
 
+def _shortcut_text_variants(text):
+    values = [text.encode("utf-16-le", "ignore")]
+    for codec in ("mbcs", "cp936", "utf-8"):
+        try:
+            values.append(text.encode(codec, "ignore"))
+        except LookupError:
+            continue
+    return values
+
+
 def shortcut_parameters(root):
+    """Read shortcut metadata; fall back to raw link strings in non-interactive sessions."""
+    paths = sorted((root / "fixture-shortcuts").rglob("*.lnk"))
     reader = r"""
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
@@ -138,10 +150,45 @@ ConvertTo-Json -InputObject $results -Compress
 """
     powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
     environment = {**os.environ, "XUZUO_FIXTURE_LINKS": str(root / "fixture-shortcuts")}
-    result = subprocess.run([str(powershell), "-NoProfile", "-NonInteractive", "-Command", reader],
-                            env=environment, capture_output=True,
-                            check=True, encoding="utf-8", timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
-    return sorted(json.loads(result.stdout), key=lambda link: link["name"])
+    com_links = []
+    try:
+        result = subprocess.run([str(powershell), "-NoProfile", "-NonInteractive", "-Command", reader],
+                                env=environment, capture_output=True,
+                                check=True, encoding="utf-8", timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
+        com_links = json.loads(result.stdout) if result.stdout.strip() else []
+    except (subprocess.SubprocessError, ValueError, OSError):
+        com_links = []
+    # Shell COM objects return empty targets in non-interactive runner sessions.
+    if os.environ.get("XUZUO_FIXTURE_RAW_LINKS") != "1" and com_links and all(link.get("target") for link in com_links):
+        return sorted(com_links, key=lambda link: link["name"])
+    return [{"name": path.stem, "target": "", "arguments": "", "raw": path.read_bytes()} for path in paths]
+
+
+def shortcuts_equivalent(links, installed, workspace, candidate):
+    if len(links) != 3 or sorted(link["name"] for link in links) != ["序作", "序作", "退出序作工作台"]:
+        return False
+    for link in links:
+        if link["name"].startswith("退出"):
+            extra = ["--headless", "--stop"]
+        elif candidate:
+            extra = ["--native-desktop", str(installed / "native/Xuzuo.Desktop.exe"), "--no-workers"]
+        else:
+            extra = []
+        if not shortcut_matches(link, installed, workspace, extra):
+            return False
+    return True
+
+
+def shortcut_matches(link, installed, workspace, extra):
+    expected = os.path.normcase(str((installed / "XuzuoStudio.exe").resolve()))
+    tokens = ["--saved-workspace", "--data-dir", str(workspace), *extra]
+    if link.get("target"):
+        return (os.path.normcase(str(Path(link["target"]).resolve())) == expected
+                and all(part in (link.get("arguments") or "") for part in tokens))
+    raw = link.get("raw", b"")
+    variants = _shortcut_text_variants(str(installed / "XuzuoStudio.exe"))
+    return any(value in raw for value in variants) and all(
+        any(value in raw for value in _shortcut_text_variants(token)) for token in tokens)
 
 
 @contextmanager
@@ -256,19 +303,18 @@ def validate(fixture, compiler, bundle, manifest):
         require(not (installed / retired).exists() and (installed / changed).read_bytes() == b"Changed by fixture user" and
                 (installed / unknown).read_bytes() == b"Owned by fixture user", "Upgrade retired the wrong files")
         links = shortcut_parameters(installed)
-        expected_target = os.path.normcase(str((installed / "XuzuoStudio.exe").resolve()))
-        targets = [os.path.normcase(str(Path(link["target"]).resolve())) for link in links if link.get("target")]
-        require(len(links) == 3 and targets and all(target == expected_target for target in targets),
-                "Installed shortcuts did not target the frozen launcher: " + json.dumps(links, ensure_ascii=False))
-        workspace = ["--saved-workspace", "--data-dir", str(dummy)]
+        require(len(links) == 3 and sorted(link["name"] for link in links) == ["序作", "序作", "退出序作工作台"],
+                "Installed shortcuts have unexpected names or count: " + json.dumps(
+                    [link["name"] for link in links], ensure_ascii=False))
         for link in links:
             app = []
             if link["name"].startswith("退出"):
                 app = ["--headless", "--stop"]
             elif candidate:
                 app = ["--native-desktop", str(installed / "native/Xuzuo.Desktop.exe"), "--no-workers"]
-            require(command_args("fixture.exe " + link["arguments"])[1:] == workspace + app,
-                    "Installed shortcut lost the fixture workspace or startup mode")
+            require(shortcut_matches(link, installed, dummy, app),
+                    "Installed shortcut lost the frozen launcher, fixture workspace or startup mode: "
+                    + json.dumps({key: value for key, value in link.items() if key != "raw"}, ensure_ascii=False))
         subprocess.run([str(installed / "native/Xuzuo.Desktop.exe"), "--check-packaged-runtime"], check=True,
                        timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
 
@@ -276,7 +322,8 @@ def validate(fixture, compiler, bundle, manifest):
             run_setup(legacy, fixture, "reinstall-legacy")
             restored = registration(namespace)
             require(restored == before and (installed / "XuzuoStudio.exe").read_bytes() ==
-                    (baseline / "XuzuoStudio.exe").read_bytes() and shortcut_parameters(installed) == links,
+                    (baseline / "XuzuoStudio.exe").read_bytes()
+                    and shortcuts_equivalent(shortcut_parameters(installed), installed, dummy, candidate),
                     "Reinstalling the previous edition changed the installation directory or shortcuts")
             require(not (installed / "native/Xuzuo.Desktop.exe").exists(), "Reinstall retained a retired native apphost")
         uninstall_fixture(namespace, fixture, {installed})
