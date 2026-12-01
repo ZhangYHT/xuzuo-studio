@@ -76,7 +76,10 @@ try {
         # whatever an earlier local build left behind.
         $smokeFixture = Join-Path $projectRoot 'tests\avalonia\bin\Debug\net10.0\Xuzuo.Desktop.Smoke.exe'
         if (-not (Test-Path -LiteralPath $smokeFixture)) {
-            & (Get-Command dotnet -ErrorAction Stop).Source build (Join-Path $projectRoot 'tests\avalonia\Xuzuo.Desktop.Smoke.csproj') -v q --nologo
+            # build.ps1 narrows PATH for reproducible packaging; use the dotnet path
+            # resolved before that, or fall back to the host command.
+            $dotnetTool = if ($dotnetCommand) { $dotnetCommand } else { (Get-Command dotnet -ErrorAction Stop).Source }
+            & $dotnetTool build (Join-Path $projectRoot 'tests\avalonia\Xuzuo.Desktop.Smoke.csproj') -v q --nologo
             if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $smokeFixture)) { throw '原生验收程序构建失败' }
         }
         & $Python -X utf8 -m unittest discover -s tests -p test_avalonia_launcher.py -v
