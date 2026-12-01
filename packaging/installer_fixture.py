@@ -74,6 +74,13 @@ def file_snapshot(directory, names=None):
 
 
 def compile_setup(compiler, template, source, destination, version, edition=None):
+    # The production script references branded assets relative to its own
+    # directory. The fixture compiles a copy in a temporary directory, so keep
+    # the compiler inputs alongside that copy.
+    assets = Path(__file__).resolve().parent / "assets"
+    isolated_assets = template.parent / "assets"
+    if assets.is_dir() and not isolated_assets.exists():
+        shutil.copytree(assets, isolated_assets)
     destination.mkdir()
     define = ["/D" + edition + "=1"] if edition else []
     inventory, bootstrap = destination / "install-files.txt", destination / "previous-files.txt"
