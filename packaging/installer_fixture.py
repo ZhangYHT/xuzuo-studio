@@ -373,7 +373,9 @@ def main():
     args.report.parent.mkdir(parents=True, exist_ok=True)
     bundle = args.bundle.resolve(strict=True)
     verify_edition(bundle, edition)
-    with TemporaryDirectory(prefix="inno-", dir=output) as temporary:
+    # Inno uninstallers can hand the log file to a helper process that outlives
+    # the parent; leftover temp files must not fail the acceptance run.
+    with TemporaryDirectory(prefix="inno-", dir=output, ignore_cleanup_errors=True) as temporary:
         fixture = Path(temporary).resolve()
         require(fixture.is_relative_to(output), "The generated fixture escaped its output root")
         report = validate(fixture, args.iscc.resolve(strict=True), bundle, manifest)
