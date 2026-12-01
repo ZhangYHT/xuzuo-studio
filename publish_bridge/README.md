@@ -39,7 +39,7 @@ node publish_bridge/server.cjs --config C:\ServiceConfig\publish-bridge.json
 - 同一 `machine_id` 重复登记会轮换凭据，便于重装或重置后重新接入；总量受 `max_devices` 限制，同一来源IP受 `per_minute` 限流。
 - 自动登记的设备可以访问采集服务中的全部账号；如需按账号收紧，请改用 `devices` 静态白名单。撤销设备时停止服务，将该设备条目标记为 `"revoked": true` 后重启。
 - 自动登记不等于账号绑定：哪些账号参与采集仍由采集服务自身的账号与开关决定。
-- 内网桥接通常使用自签证书。投稿端首次登记时会固定服务器证书的SHA-256指纹（`tls_pin`），后续请求指纹不符即拒绝；也可通过 `XUZUO_COLLECTION_CA` 指定私有 CA改用标准链验证。更换证书后需清除投稿端的 `tls_pin` 并重新登记。
+- 内网桥接通常使用自签证书。投稿端首次登记时会固定服务器证书的SHA-256指纹（`tls_pin`），后续请求指纹不符即拒绝；也可通过 `XUZUO_COLLECTION_CA` 指定私有 CA 改用标准链验证。更换证书后需清除投稿端的 `tls_pin` 并重新登记。
 
 ### 命名与数据兼容
 

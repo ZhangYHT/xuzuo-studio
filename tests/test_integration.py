@@ -255,11 +255,11 @@ class IntegrationTests(unittest.TestCase):
 
     def test_new_devices_default_to_company_bridge_and_enroll_on_first_connection(self):
         config = self.store.state()["integration"]
-        self.assertEqual(config["endpoint"], "https://192.0.2.20:18768")
+        self.assertEqual(config["endpoint"], "https://collector.example.invalid:18768")
         self.assertTrue(config["enabled"])
         self.assertFalse(config["credential_saved"])
         self.assertEqual(config["accounts"], [])
-        issued = {"endpoint": "https://192.0.2.20:18768", "device_id": "enrolled-fixture-device-0001",
+        issued = {"endpoint": "https://collector.example.invalid:18768", "device_id": "enrolled-fixture-device-0001",
                   "credential": "fixture-enrolled-only-never-real"}
         with patch("workbench.integration.request_enrollment", return_value=(issued, "b" * 64)) as enroll:
             enrolled_config, token = self.store.integration.connection()
@@ -309,7 +309,7 @@ class IntegrationTests(unittest.TestCase):
                 self.store = Store(self.directory, credentials=self.credentials, bridge_transport=self.bridge)
                 with self.store.connect() as db:
                     actual = self.store.integration.config(db)
-                expected = {**legacy, "endpoint": "https://192.0.2.20:18768", "enabled": True} if migrate else legacy
+                expected = {**legacy, "endpoint": "https://collector.example.invalid:18768", "enabled": True} if migrate else legacy
                 self.assertEqual(actual, expected)
 
     def test_explicit_disabled_default_endpoint_survives_reopening(self):

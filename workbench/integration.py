@@ -21,7 +21,7 @@ from workbench.process_owner import owns_process, process_started_us
 from workbench.store import process_alive
 
 
-DEFAULT_COLLECTION_ENDPOINT = "https://192.0.2.20:18768"
+DEFAULT_COLLECTION_ENDPOINT = "https://collector.example.invalid:18768"
 ENROLLMENT_PATH = "/v1/enrollments"
 EVENT_SOURCES = f"""JOIN receipts r ON r.id=o.receipt_id
     LEFT JOIN accounts a ON a.id=o.account_id {RECEIPT_SOURCE_JOINS}"""
