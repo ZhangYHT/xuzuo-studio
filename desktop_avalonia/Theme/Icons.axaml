@@ -2,7 +2,11 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <!-- Lucide icons (ISC licence) subset; 24x24 stroke geometry. -->
   <StreamGeometry x:Key="Icon.home">M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8 M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z</StreamGeometry>
-  <StreamGeometry x:Key="Icon.queue">M13 5h8 M13 12h8 M13 19h8 m3 17 2 2 4-4 m3 7 2 2 4-4</StreamGeometry>
+  <StreamGeometry x:Key="Icon.queue">M4 6h18 M4 12h13 M4 18h7</StreamGeometry>
+  <StreamGeometry x:Key="Icon.windowMinimize">M5 12h14</StreamGeometry>
+  <StreamGeometry x:Key="Icon.windowMaximize">M5 5h14v14H5z</StreamGeometry>
+  <StreamGeometry x:Key="Icon.windowRestore">M8 8h11v11H8z M5 5h11v11</StreamGeometry>
+  <StreamGeometry x:Key="Icon.windowClose">M6 6l12 12 M18 6L6 18</StreamGeometry>
   <StreamGeometry x:Key="Icon.library">M5 3H19A2 2 0 0 1 21 5V19A2 2 0 0 1 19 21H5A2 2 0 0 1 3 19V5A2 2 0 0 1 5 3Z M7 9A2 2 0 1 0 11 9A2 2 0 1 0 7 9 m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21</StreamGeometry>
   <StreamGeometry x:Key="Icon.account">M7 8A5 5 0 1 0 17 8A5 5 0 1 0 7 8 M20 21a8 8 0 0 0-16 0</StreamGeometry>
   <StreamGeometry x:Key="Icon.receipt">M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z M14 2v5a1 1 0 0 0 1 1h5 M10 9H8 M16 13H8 M16 17H8</StreamGeometry>

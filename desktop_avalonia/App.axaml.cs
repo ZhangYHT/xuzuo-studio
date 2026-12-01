@@ -24,8 +24,25 @@ public sealed partial class App : Application
             var endpoint = WorkspaceClient.ParseEndpoint(supervised ? args[..^1] : args);
             if (supervised && endpoint is null)
                 throw new ArgumentException("Invalid local workspace endpoint for the native desktop.");
+            var splash = new SplashWindow();
+            desktop.MainWindow = splash;
+            _ = StartDesktopAsync(desktop, endpoint, supervised, splash);
+        }
+        base.OnFrameworkInitializationCompleted();
+    }
+
+    private static async Task StartDesktopAsync(IClassicDesktopStyleApplicationLifetime desktop, Uri? endpoint,
+        bool supervised, SplashWindow splash)
+    {
+        var started = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            // Let the splash render before the main window is created. The main
+            // window owns the HTTP load, so the splash stays until it reports ready.
+            await Task.Delay(650);
             var window = new MainWindow(new ShellViewModel(endpoint));
-            desktop.MainWindow = window;
+            var ready = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            window.Ready += () => ready.TrySetResult(true);
             Dispatcher.UIThread.UnhandledException += (_, failure) =>
             {
                 if (failure.Exception is OutOfMemoryException or AccessViolationException ||
@@ -39,7 +56,25 @@ public sealed partial class App : Application
             };
             if (supervised)
                 NativeDesktopSession.Attach(desktop, window, endpoint!);
+            desktop.MainWindow = window;
+            window.Opacity = 0;
+            window.ShowInTaskbar = false;
+            window.Show();
+            await Task.WhenAny(ready.Task, Task.Delay(3500));
+            int remaining = 1200 - (int)started.ElapsedMilliseconds;
+            if (remaining > 0)
+                await Task.Delay(remaining);
+            await splash.FadeOutAsync();
+            window.Opacity = 1;
+            window.ShowInTaskbar = true;
+            window.Activate();
+            splash.Close();
         }
-        base.OnFrameworkInitializationCompleted();
+        catch (Exception error)
+        {
+            System.Diagnostics.Trace.TraceError("Desktop startup failed: {0}", error);
+            splash.Close();
+            desktop.Shutdown();
+        }
     }
 }

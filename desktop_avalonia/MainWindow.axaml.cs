@@ -9,12 +9,56 @@ namespace Xuzuo.Desktop;
 
 public sealed partial class MainWindow : Window
 {
+    public event Action? Ready;
+
     public MainWindow()
     {
         InitializeComponent();
         ConfigureLibraryDrag();
         SizeChanged += (_, _) => UpdateClientLayout();
+        Opened += (_, _) => WindowPlacement.FitInitialWindowsPlacement(this);
     }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == WindowStateProperty)
+            UpdateMaximizeGlyph();
+    }
+
+    private void UpdateMaximizeGlyph()
+    {
+        if (MaximizeIcon is null || Application.Current is null)
+            return;
+        string key = WindowState == WindowState.Maximized ? "Icon.windowRestore" : "Icon.windowMaximize";
+        if (Application.Current.TryFindResource(key, out object? geometry) && geometry is Avalonia.Media.Geometry value)
+            MaximizeIcon.Data = value;
+    }
+
+    private void TitleBarPointerPressed(object? sender, PointerPressedEventArgs args)
+    {
+        if (args.Source is Control source && (source is Button || source.FindAncestorOfType<Button>() is not null))
+            return;
+        if (!args.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+            return;
+        if (args.ClickCount == 2)
+        {
+            ToggleMaximize();
+            args.Handled = true;
+            return;
+        }
+        BeginMoveDrag(args);
+    }
+
+    private void MinimizeClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs args) =>
+        WindowState = WindowState.Minimized;
+
+    private void MaximizeClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs args) => ToggleMaximize();
+
+    private void CloseClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs args) => Close();
+
+    private void ToggleMaximize() =>
+        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
 
     internal MainWindow(ShellViewModel viewModel) : this()
     {
@@ -48,7 +92,17 @@ public sealed partial class MainWindow : Window
             UpdateClientLayout();
             progressTimer.Start();
         };
-        Opened += async (_, _) => await viewModel.LoadAsync();
+        Opened += async (_, _) =>
+        {
+            try
+            {
+                await viewModel.LoadAsync();
+            }
+            finally
+            {
+                Ready?.Invoke();
+            }
+        };
         Closed += (_, _) =>
         {
             progressTimer.Stop();
@@ -65,8 +119,7 @@ public sealed partial class MainWindow : Window
         Classes.Set("short-client", shortClient);
         Classes.Set("narrow-nav", narrowNav);
         ShellGrid.ColumnDefinitions[0].Width = new GridLength(narrowNav ? 76 : 208);
-        NavRail.Padding = narrowNav ? new Thickness(8, 16, 8, 12) : new Thickness(12, 16, 12, 14);
-        BrandText.IsVisible = !narrowNav;
+        NavRail.Padding = narrowNav ? new Thickness(8, 12, 8, 12) : new Thickness(12, 14, 12, 14);
         WorkspaceChip.IsVisible = !narrowNav;
         AccountBlock.IsVisible = !narrowNav;
         if (DataContext is ShellViewModel model)

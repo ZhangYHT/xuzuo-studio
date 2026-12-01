@@ -77,6 +77,7 @@ executable = EXE(
     archive, analysis.scripts, [], exclude_binaries=True,
     name=app_id, debug=False, bootloader_ignore_signals=False,
     strip=False, upx=False, console=False, version=version_info,
+    icon=str(project / "packaging" / "assets" / "xuzuo.ico"),
     disable_windowed_traceback=False,
 )
 bundle = COLLECT(executable, analysis.binaries, analysis.datas,
