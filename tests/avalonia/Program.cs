@@ -294,13 +294,35 @@ Dispatcher.UIThread.Post(async () =>
         Require(settings.FindControl<TextBlock>("InstalledReleaseVersion")?.Text == viewModel.RuntimePage.Updates.CurrentVersion &&
                 settings.FindControl<Button>("CheckForUpdates")?.IsEnabled == true &&
                 VisibleText(window).Contains("当前版本"), "Settings must show the installed version and a manual check action.");
-        viewModel.RuntimePage.Updates.Update = new(new Version(99, 0, 0), "fixture.exe", 1, "",
+        var updates = viewModel.RuntimePage.Updates;
+        updates.Update = new(new Version(99, 0, 0), "fixture.exe", 1, "",
             new Uri("https://github.com/"), new Uri("https://github.com/"), "隔离发行日志");
         Dispatcher.UIThread.RunJobs();
         var releaseNotes = settings.FindControl<SelectableTextBlock>("UpdateReleaseNotes");
         Require(releaseNotes is { IsEffectivelyVisible: true, Text: "隔离发行日志" },
             "The update tab must display release notes without a browser.");
-        viewModel.RuntimePage.Updates.Update = null;
+        Require(settings.FindControl<CheckBox>("AutoCheckUpdates") is { IsChecked: not null },
+            "The update tab must expose the automatic check switch.");
+        Require(settings.FindControl<Button>("InstallUpdate") is { IsEffectivelyVisible: true, IsEnabled: true },
+            "A discovered release must offer the one-click install action.");
+        updates.Phase = ReleaseUpdatePhase.Downloading;
+        updates.PhaseLabel = "正在下载安装包";
+        updates.ProgressPercent = 37;
+        updates.PercentText = "37%";
+        updates.ProgressDetail = "12.0 MB / 32.0 MB · 2.0 MB/s · 剩余约 10 秒";
+        Dispatcher.UIThread.RunJobs();
+        var updateProgress = settings.FindControl<ProgressBar>("UpdateDownloadProgress");
+        Require(updateProgress is { IsEffectivelyVisible: true } && Math.Abs(updateProgress.Value - 37) < 0.5,
+            "Download progress must be bound to the real byte count on a visible progress bar.");
+        Require(settings.FindControl<TextBlock>("UpdateProgressDetail")?.Text is { } detail &&
+            detail.Contains("12.0 MB") && detail.Contains("37%") == false && updates.PercentText == "37%",
+            "The progress panel must show downloaded and total size separately from the percentage.");
+        updates.Phase = ReleaseUpdatePhase.Available;
+        Dispatcher.UIThread.RunJobs();
+        Require(updateProgress is { IsEffectivelyVisible: false },
+            "The progress bar must disappear once downloading ends.");
+        updates.Update = null;
+        updates.Phase = ReleaseUpdatePhase.Idle;
         await StorageRetentionChecks.VerifyAsync(settings, viewModel.RuntimePage.Retention, endpoint);
         settings.FindControl<TabControl>("SettingsTabs")!.SelectedIndex = 1;
         var notifications = viewModel.RuntimePage.Notifications;

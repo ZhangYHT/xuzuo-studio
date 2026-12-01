@@ -310,6 +310,9 @@ internal sealed partial class ShellViewModel : ObservableObject, IDisposable
                 DispatchMode = service.DispatchMode;
                 WindowTitle = $"序作 · 投稿工作台 {health.Version}";
                 RuntimePage!.Updates.Installed = ReleaseUpdateClient.ParseVersion(health.Version);
+                // The launcher supervises installed releases; an isolated smoke window never calls GitHub.
+                if (NativeDesktopSession.IsSupervised)
+                    _ = RuntimePage.Updates.AutoCheckAfterStartupAsync();
                 Connection = "本机已连接";
             }
 
@@ -574,7 +577,7 @@ internal sealed partial class ShellViewModel : ObservableObject, IDisposable
         accountActivityScope?.Dispose();
         PreviewPage?.Dispose();
         AccountsPage?.Dispose();
-        RuntimePage?.Updates.Cancel();
+        RuntimePage?.Updates.Close();
         client?.Dispose();
     }
 }
