@@ -256,8 +256,10 @@ def validate(fixture, compiler, bundle, manifest):
         require(not (installed / retired).exists() and (installed / changed).read_bytes() == b"Changed by fixture user" and
                 (installed / unknown).read_bytes() == b"Owned by fixture user", "Upgrade retired the wrong files")
         links = shortcut_parameters(installed)
-        require(len(links) == 3 and all(Path(link["target"]) == installed / "XuzuoStudio.exe" for link in links),
-                "Installed shortcuts did not target the frozen launcher")
+        expected_target = os.path.normcase(str((installed / "XuzuoStudio.exe").resolve()))
+        targets = [os.path.normcase(str(Path(link["target"]).resolve())) for link in links if link.get("target")]
+        require(len(links) == 3 and targets and all(target == expected_target for target in targets),
+                "Installed shortcuts did not target the frozen launcher: " + json.dumps(links, ensure_ascii=False))
         workspace = ["--saved-workspace", "--data-dir", str(dummy)]
         for link in links:
             app = []
