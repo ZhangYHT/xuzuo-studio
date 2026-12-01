@@ -8,6 +8,14 @@ namespace Xuzuo.Desktop;
 internal sealed record ReleaseUpdate(Version Version, string FileName, long Size, string Sha256, Uri Notes, Uri Download,
     string NotesText);
 
+internal enum ReleaseUpdateStage
+{
+    Downloading,
+    Verifying,
+}
+
+internal sealed record ReleaseUpdateProgress(ReleaseUpdateStage Stage, long Bytes, long Total);
+
 internal sealed class ReleaseUpdateClient(HttpClient http)
 {
     private const string Repository = "ZhangYHT/xuzuo-studio";
@@ -16,6 +24,7 @@ internal sealed class ReleaseUpdateClient(HttpClient http)
     private const int MaxMetadataSize = 1024 * 1024;
     private const int MaxNotesLength = 12_000;
     private const long MaxInstallerSize = 512 * 1024 * 1024;
+    private const int CopyBufferSize = 81_920;
     private static readonly Regex StableVersion = new(@"\A(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\z");
     private static readonly Regex Digest = new(@"\Asha256:[a-fA-F0-9]{64}\z");
 
@@ -27,6 +36,12 @@ internal sealed class ReleaseUpdateClient(HttpClient http)
     }) { Timeout = Timeout.InfiniteTimeSpan };
 
     internal static ReleaseUpdateClient Public { get; } = new(PublicHttp);
+
+    /// <summary>Per-user cache that only receives installers matching a published release asset.</summary>
+    internal static string UpdateCacheRoot => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "XuzuoStudio", "updates");
+
+    internal static string DownloadFolder(Version version) => Path.Combine(UpdateCacheRoot, version.ToString());
 
     internal static Version? ParseVersion(string? value) =>
         value is not null && StableVersion.IsMatch(value) && Version.TryParse(value, out var version) ? version : null;
@@ -73,11 +88,25 @@ internal sealed class ReleaseUpdateClient(HttpClient http)
         throw new InvalidDataException($"发现正式版 {version}，但安装包或校验信息不完整。");
     }
 
-    internal async Task<string> DownloadAsync(ReleaseUpdate release, string folder, CancellationToken cancellation)
+    // The verified file is reused when a retry follows an interrupted install or download.
+    internal async Task<string> DownloadAsync(ReleaseUpdate release, string folder, Action<ReleaseUpdateProgress>? progress,
+        CancellationToken cancellation)
     {
+        Directory.CreateDirectory(folder);
         string finalPath = Path.Combine(folder, release.FileName);
         if (File.Exists(finalPath))
-            throw new InvalidOperationException("所选文件夹已有同名安装包，请换一个文件夹。");
+        {
+            try
+            {
+                await VerifyFileAsync(finalPath, release, progress, cancellation);
+                return finalPath;
+            }
+            catch (InvalidDataException)
+            {
+                // A stale or modified cache entry can never be executed.
+                File.Delete(finalPath);
+            }
+        }
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         deadline.CancelAfter(TimeSpan.FromMinutes(10));
         var token = deadline.Token;
@@ -88,27 +117,26 @@ internal sealed class ReleaseUpdateClient(HttpClient http)
 
         string temporary = Path.Combine(folder, $".xuzuo-update-{Guid.NewGuid():N}.part");
         await using var source = await response.Content.ReadAsStreamAsync(token);
-        var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true);
+        var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, CopyBufferSize, useAsync: true);
         try
         {
             await using (output)
             {
-                using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
                 long written = 0;
-                byte[] buffer = new byte[81920];
+                byte[] buffer = new byte[CopyBufferSize];
                 int read;
                 while ((read = await source.ReadAsync(buffer, token)) != 0)
                 {
                     written += read;
                     if (written > release.Size)
                         throw new InvalidDataException("安装包大小与发行记录不符。");
-                    hash.AppendData(buffer, 0, read);
+                    progress?.Invoke(new(ReleaseUpdateStage.Downloading, written, release.Size));
                     await output.WriteAsync(buffer.AsMemory(0, read), token);
                 }
-                if (written != release.Size || !Convert.ToHexString(hash.GetHashAndReset()).Equals(
-                    release.Sha256, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException("安装包未通过 SHA-256 校验。");
+                if (written != release.Size)
+                    throw new InvalidDataException("安装包大小与发行记录不符。");
             }
+            await VerifyFileAsync(temporary, release, progress, token);
             // Retain Windows' normal internet-download treatment for this unsigned installer.
             if (OperatingSystem.IsWindows())
                 await File.WriteAllTextAsync(temporary + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n", token);
@@ -121,6 +149,28 @@ internal sealed class ReleaseUpdateClient(HttpClient http)
             try { File.Delete(temporary); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
         }
+    }
+
+    /// <summary>Re-hash the installer from disk immediately before it is handed to the installer.</summary>
+    internal async Task VerifyFileAsync(string path, ReleaseUpdate release, Action<ReleaseUpdateProgress>? progress,
+        CancellationToken cancellation)
+    {
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, CopyBufferSize, useAsync: true);
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        long readTotal = 0;
+        byte[] buffer = new byte[CopyBufferSize];
+        int read;
+        while ((read = await stream.ReadAsync(buffer, cancellation)) != 0)
+        {
+            readTotal += read;
+            if (readTotal > release.Size)
+                throw new InvalidDataException("安装包大小与发行记录不符。");
+            hash.AppendData(buffer, 0, read);
+            progress?.Invoke(new(ReleaseUpdateStage.Verifying, readTotal, release.Size));
+        }
+        if (readTotal != release.Size || !Convert.ToHexString(hash.GetHashAndReset())
+                .Equals(release.Sha256, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("安装包未通过 SHA-256 校验。");
     }
 
     private async Task<HttpResponseMessage> OpenDownloadAsync(Uri uri, CancellationToken cancellation)

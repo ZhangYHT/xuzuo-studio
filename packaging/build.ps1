@@ -71,6 +71,8 @@ try {
     if (-not $SkipTests) {
         & $Python -X utf8 -m unittest discover -s tests -p test_launcher.py -v
         if ($LASTEXITCODE -ne 0) { throw '启动器回归测试失败' }
+        & $Python -X utf8 -m unittest discover -s tests -p test_update_install.py -v
+        if ($LASTEXITCODE -ne 0) { throw '软件更新安装交接测试失败' }
         # The native-entry tests run the Avalonia smoke fixture. A fresh checkout
         # has no Debug build, so build it before those tests instead of relying on
         # whatever an earlier local build left behind.

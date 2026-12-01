@@ -98,6 +98,28 @@ internal static class UserPreferences
         value is { Length: > 0 } && int.TryParse(value, out int parsed) && Enum.IsDefined(typeof(DensityMode), parsed)
             ? (DensityMode)parsed : DensityMode.Comfortable;
 
+    /// <summary>Hint that an update is waiting; the registry stores the same per-user values as the UI settings.</summary>
+    internal static string? ReadSetting(string name) => ReadValue(name);
+
+    internal static void WriteSetting(string name, string value) => WriteValue(name, value);
+
+    internal static void DeleteSetting(string name)
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        try
+        {
+            if (RegOpenKeyExW(HKeyCurrentUser, SubKey, 0, KeyWrite, out IntPtr key) != 0)
+                return;
+            try { RegDeleteValueW(key, name); }
+            finally { RegCloseKey(key); }
+        }
+        catch
+        {
+            // Preferences are a convenience; never block the interface on registry access.
+        }
+    }
+
     private static string? ReadValue(string name)
     {
         if (!OperatingSystem.IsWindows())
@@ -163,6 +185,9 @@ internal static class UserPreferences
 
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern int RegSetValueExW(IntPtr key, string name, int reserved, int type, byte[] data, int size);
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern int RegDeleteValueW(IntPtr key, string name);
 
     [DllImport("advapi32.dll")]
     private static extern int RegCloseKey(IntPtr key);

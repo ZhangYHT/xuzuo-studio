@@ -6,6 +6,7 @@ import subprocess
 import threading
 import time
 
+from workbench import update_installer
 from workbench.runtime import DataDirectoryError, grant_foreground_access
 
 
@@ -28,6 +29,7 @@ def verify_native_runtime(executable):
 
 
 def run_native_desktop(executable, url, lease, stopped, server_thread, on_ready):
+    """Supervise the window; return the verified installer it asked to run, if any."""
     # No workspace credentials cross process arguments or the control pipe.
     with subprocess.Popen(
         [str(executable), "--connect", url, "--supervised"],
@@ -38,25 +40,41 @@ def run_native_desktop(executable, url, lease, stopped, server_thread, on_ready)
     ) as child:
         ready = threading.Event()
         unavailable = threading.Event()
+        pending = []
+        send_lock = threading.Lock()
+
+        def send(command):
+            try:
+                with send_lock:
+                    child.stdin.write(command + "\n")
+                    child.stdin.flush()
+            except (OSError, ValueError):
+                pass
 
         def read_child():
             try:
                 for line in child.stdout:
-                    if line.strip() == "ready":
+                    message = line.strip()
+                    if message == "ready":
                         ready.set()
-                    elif line.strip() == "unavailable":
+                    elif message == "unavailable":
                         unavailable.set()
+                    elif message == update_installer.UPDATE_INSTALL_CANCEL:
+                        pending.clear()
+                    elif message.startswith(update_installer.UPDATE_REQUEST_PREFIX):
+                        installer, requested = update_installer.accept_request(message)
+                        if not requested:
+                            continue
+                        if installer is None:
+                            send(update_installer.UPDATE_INSTALL_REJECTED)
+                        else:
+                            pending[:] = [installer]
+                            send(update_installer.UPDATE_INSTALL_ACCEPTED)
             except (OSError, ValueError):
                 pass
 
-        threading.Thread(target=read_child, name="native-desktop-output", daemon=True).start()
-
-        def send(command):
-            try:
-                child.stdin.write(command + "\n")
-                child.stdin.flush()
-            except (OSError, ValueError):
-                pass
+        reader = threading.Thread(target=read_child, name="native-desktop-output", daemon=True)
+        reader.start()
 
         def active():
             return not stopped.is_set() and not lease.stop_requested() and server_thread.is_alive()
@@ -71,7 +89,7 @@ def run_native_desktop(executable, url, lease, stopped, server_thread, on_ready)
                 if time.monotonic() >= deadline:
                     raise DataDirectoryError("native_desktop_timeout", "原生桌面未能在启动时间内连接本机工作区。")
             if not active():
-                return
+                return None
             if not ready.is_set() or child.poll() is not None:
                 raise DataDirectoryError("native_desktop_failed", "原生桌面启动失败，未能打开工作台。")
             on_ready()
@@ -91,3 +109,5 @@ def run_native_desktop(executable, url, lease, stopped, server_thread, on_ready)
                     # This handle belongs to the child this launcher started.
                     child.terminate()
                     child.wait(timeout=5)
+            reader.join(timeout=5)
+    return pending[-1] if pending else None

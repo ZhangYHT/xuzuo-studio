@@ -12,6 +12,7 @@ import sys
 import threading
 import traceback
 
+from workbench import update_installer
 from workbench.errors import DomainError
 from workbench.runtime import (
     DataDirectoryError, InstallationGuard, InstanceLease, default_data_directory, request_activation, request_stop,
@@ -169,6 +170,7 @@ def run_application(args, server_factory=None):
 
     server = None
     thread = None
+    pending_update = None
     guard = InstallationGuard()
     logger = handler = None
     stopped = threading.Event()
@@ -221,7 +223,7 @@ def run_application(args, server_factory=None):
                     server.start_background_workers()
                     server.dispatch_mode = "ready"
                 emit("desktop_ready")
-            run_native_desktop(native, info["url"], lease, stopped, thread, desktop_ready)
+            pending_update = run_native_desktop(native, info["url"], lease, stopped, thread, desktop_ready)
         elif args.headless:
             run_headless(lease, stopped, thread)
         else:
@@ -229,7 +231,6 @@ def run_application(args, server_factory=None):
                 "desktop_required",
                 "当前版本只提供原生桌面窗口。请用 --native-desktop 指定 Xuzuo.Desktop.exe，"
                 "或使用 --headless 只运行本机服务。")
-        return 0
     finally:
         stopped.set()
         if server is not None:
@@ -247,6 +248,14 @@ def run_application(args, server_factory=None):
             logger.removeHandler(handler)
             handler.close()
         emit("closed")
+    # The window exits before the installer can replace the running program files.
+    # The detached helper waits for this process, installs, then reopens the workspace.
+    if pending_update is not None:
+        try:
+            emit("update_scheduled", **update_installer.schedule_update(pending_update))
+        except Exception:
+            emit("update_schedule_error", message="无法启动更新安装程序。")
+    return 0
 
 
 def arguments(argv=None):

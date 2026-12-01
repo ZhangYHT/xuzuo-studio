@@ -1,6 +1,7 @@
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Interactivity;
-using Avalonia.Platform.Storage;
 
 namespace Xuzuo.Desktop;
 
@@ -9,6 +10,7 @@ public sealed partial class RuntimeSettingsView : UserControl
     public RuntimeSettingsView()
     {
         InitializeComponent();
+        DataContextChanged += (_, _) => AttachUpdateActions();
         AttachedToVisualTree += (_, _) => ShowInterfacePreferences();
     }
 
@@ -64,24 +66,29 @@ public sealed partial class RuntimeSettingsView : UserControl
         }
     }
 
-    private async void DownloadUpdateClicked(object? sender, RoutedEventArgs args)
-    {
-        if (DataContext is RuntimeSettingsViewModel model && TopLevel.GetTopLevel(this) is { } top)
-            await model.Updates.DownloadAsync(async () =>
-            {
-                var folders = await top.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
-                {
-                    Title = "选择安装包保存文件夹", AllowMultiple = false
-                });
-                using var folder = folders.FirstOrDefault();
-                return folder?.TryGetLocalPath();
-            });
-    }
-
     private async void OpenReleaseNotesClicked(object? sender, RoutedEventArgs args)
     {
         if (DataContext is RuntimeSettingsViewModel model && model.Updates.Update is { } release &&
             TopLevel.GetTopLevel(this) is { } top && !await top.Launcher.LaunchUriAsync(release.Notes))
             model.Updates.Message = "无法打开浏览器。";
+    }
+
+    private void AttachUpdateActions()
+    {
+        if (DataContext is RuntimeSettingsViewModel model)
+            model.Updates.InstallRequest = RequestUpdateInstallAsync;
+    }
+
+    /// <summary>Hand the verified installer to the launcher, then close the window so the files unlock.</summary>
+    private static async Task<bool> RequestUpdateInstallAsync(string installerPath, CancellationToken cancellation)
+    {
+        if (!await NativeDesktopSession.RequestUpdateInstallAsync(installerPath, cancellation))
+            return false;
+        // Let the update page show that the app is about to restart.
+        await Task.Delay(TimeSpan.FromMilliseconds(700), CancellationToken.None);
+        if (Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop)
+            return false;
+        desktop.Shutdown();
+        return true;
     }
 }
