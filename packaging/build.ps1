@@ -71,6 +71,14 @@ try {
     if (-not $SkipTests) {
         & $Python -X utf8 -m unittest discover -s tests -p test_launcher.py -v
         if ($LASTEXITCODE -ne 0) { throw '启动器回归测试失败' }
+        # The native-entry tests run the Avalonia smoke fixture. A fresh checkout
+        # has no Debug build, so build it before those tests instead of relying on
+        # whatever an earlier local build left behind.
+        $smokeFixture = Join-Path $projectRoot 'tests\avalonia\bin\Debug\net10.0\Xuzuo.Desktop.Smoke.exe'
+        if (-not (Test-Path -LiteralPath $smokeFixture)) {
+            & $dotnetCommand build (Join-Path $projectRoot 'tests\avalonia\Xuzuo.Desktop.Smoke.csproj') -v q --nologo
+            if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $smokeFixture)) { throw '原生验收程序构建失败' }
+        }
         & $Python -X utf8 -m unittest discover -s tests -p test_avalonia_launcher.py -v
         if ($LASTEXITCODE -ne 0) { throw '原生入口回归测试失败' }
     }
