@@ -6,7 +6,9 @@
         x:DataType="vm:ShellViewModel"
         Title="{Binding WindowTitle}" Width="1280" Height="780" MinWidth="1000" MinHeight="520"
         Icon="/Assets/xuzuo.ico"
-        WindowDecorations="BorderOnly">
+        WindowDecorations="BorderOnly"
+        ExtendClientAreaToDecorationsHint="True"
+        ExtendClientAreaTitleBarHeightHint="44">
   <Window.Styles>
     <Style Selector="Window.narrow-nav ListBox.nav ListBoxItem">
       <Setter Property="HorizontalContentAlignment" Value="Center" />
