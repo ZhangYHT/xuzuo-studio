@@ -309,5 +309,5 @@ python -m pip install --only-binary=:all: --index-url https://pypi.org/simple --
 <div align="center">
   <br>
   <sub><b>内容有序，发布有据。</b></sub><br>
-  <sub>Xuzuo Studio · 0.7.2 · Windows x64</sub>
+  <sub>Xuzuo Studio · 0.7.3 · Windows x64</sub>
 </div>

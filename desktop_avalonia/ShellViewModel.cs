@@ -85,6 +85,15 @@ internal sealed partial class ShellViewModel : ObservableObject, IDisposable
     public RuntimeSettingsViewModel? RuntimePage { get; }
     public ExecutionPreviewViewModel? PreviewPage { get; }
     public bool CanDispatch => DispatchMode == "ready";
+
+    internal async Task<bool> HasProcessingQueueAsync(CancellationToken token)
+    {
+        if (client is null)
+            return false;
+        QueuePage page = await client.GetAsync<QueuePage>(
+            "/api/v4/publication-queue?section=processing&limit=1&offset=0", token);
+        return page.Counts.Processing > 0;
+    }
     public string DispatchNotice => DispatchMode switch
     {
         "isolated" => "隔离验收 · 投稿执行器已关闭", "starting" => "投稿执行器正在启动", _ => ""

@@ -76,7 +76,32 @@ public sealed partial class RuntimeSettingsView : UserControl
     private void AttachUpdateActions()
     {
         if (DataContext is RuntimeSettingsViewModel model)
+        {
             model.Updates.InstallRequest = RequestUpdateInstallAsync;
+            model.Updates.ConfirmInstall = ConfirmUpdateInstallAsync;
+        }
+    }
+
+    /// <summary>Ask before interrupting a busy publication queue.</summary>
+    private async Task<bool> ConfirmUpdateInstallAsync()
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner ||
+            owner.DataContext is not ShellViewModel shell)
+            return true;
+        bool busy = true;
+        try
+        {
+            busy = await shell.HasProcessingQueueAsync(CancellationToken.None);
+        }
+        catch
+        {
+            // If the queue state cannot be read, stay conservative and ask.
+        }
+        if (!busy)
+            return true;
+        return await NativeConfirmation.ShowAsync(owner, "发布队列仍有任务",
+            "发布队列中还有处理中的任务。安装更新会退出序作；如果当前正在投稿，会中断这一条。\n\n" +
+            "建议等当前投稿完成后再更新；确认要继续吗？", "仍要更新并退出");
     }
 
     /// <summary>Hand the verified installer to the launcher, then close the window so the files unlock.</summary>

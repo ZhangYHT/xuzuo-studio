@@ -48,6 +48,7 @@ internal sealed partial class ReleaseUpdatesViewModel : ObservableObject
 
     /// <summary>Set by the window: verifies the saved installer, asks the launcher to install it and exits.</summary>
     internal Func<string, CancellationToken, Task<bool>>? InstallRequest { get; set; }
+    internal Func<Task<bool>>? ConfirmInstall { get; set; }
 
     [ObservableProperty] private Version? installed;
     [ObservableProperty] private ReleaseUpdate? update;
@@ -152,6 +153,11 @@ internal sealed partial class ReleaseUpdatesViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanInstall))]
     private Task InstallAsync() => Update is { } release && !IsBusy ? RunAsync(automatic: false, async token =>
     {
+        if (ConfirmInstall is { } confirm && !await confirm())
+        {
+            Message = "已取消更新安装。";
+            return;
+        }
         Phase = ReleaseUpdatePhase.Downloading;
         PhaseLabel = "正在下载安装包";
         Message = "";
