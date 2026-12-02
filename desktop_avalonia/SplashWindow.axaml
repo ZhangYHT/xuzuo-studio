@@ -1,7 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="Xuzuo.Desktop.SplashWindow"
-        Width="640" Height="176"
+        Width="640" Height="180"
         Icon="/Assets/xuzuo.ico"
         WindowStartupLocation="CenterScreen"
         WindowDecorations="None"
@@ -10,60 +10,43 @@
         CanResize="False"
         Background="Transparent"
         TransparencyLevelHint="Transparent">
-  <Border CornerRadius="18" Background="{DynamicResource SurfaceLow}"
+  <Border x:Name="SplashCard" CornerRadius="18" Background="{DynamicResource SurfaceLow}"
           BorderBrush="{DynamicResource OutlineVariant}" BorderThickness="1"
-          BoxShadow="0 18 40 0 #33000000">
-    <Grid ColumnDefinitions="Auto,1,*,Auto" Margin="24,0" VerticalAlignment="Center">
-      <StackPanel Orientation="Horizontal" Spacing="15" VerticalAlignment="Center">
-        <Border x:Name="LogoMark" Width="48" Height="48" CornerRadius="15"
-                Background="{DynamicResource Primary}" RenderTransformOrigin="0.5,0.5">
-          <Grid>
-            <Border Width="21" Height="21" BorderBrush="{DynamicResource SurfaceLow}"
-                    BorderThickness="5,5,0,0" HorizontalAlignment="Left" VerticalAlignment="Top"
-                    Margin="10,10,0,0" />
-            <Ellipse Width="11" Height="11" Fill="{DynamicResource Tertiary}" HorizontalAlignment="Right"
-                     VerticalAlignment="Bottom" Margin="0,0,6,6" />
-          </Grid>
-        </Border>
-        <StackPanel Spacing="1" VerticalAlignment="Center">
-          <TextBlock Text="序作" FontSize="26" FontWeight="600" Foreground="{DynamicResource OnSurface}" />
-          <TextBlock Text="X U Z U O   S T U D I O" FontSize="8.5" Foreground="{DynamicResource OnSurfaceMuted}" />
+          BoxShadow="0 18 40 0 #33000000"
+          RenderTransformOrigin="0.5,0.5">
+    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
+      <StackPanel Orientation="Horizontal" Spacing="16" HorizontalAlignment="Center">
+        <Image Source="avares://Xuzuo.Desktop/Assets/xuzuo.png" Width="64" Height="64" />
+        <StackPanel Spacing="0" VerticalAlignment="Center">
+          <TextBlock Text="序作" FontSize="32" FontWeight="600" Foreground="{DynamicResource OnSurface}" />
+          <TextBlock Text="XUZUO STUDIO" FontSize="11" LetterSpacing="1.9"
+                     Foreground="{DynamicResource OnSurfaceMuted}" />
         </StackPanel>
       </StackPanel>
 
-      <Border Grid.Column="1" Width="1" Margin="22,20" Background="{DynamicResource OutlineVariant}" />
+      <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+        <Ellipse x:Name="StatusPulse" Width="6" Height="6" Fill="{DynamicResource Success}" VerticalAlignment="Center" />
+        <TextBlock x:Name="StatusText" Text="正在启动本地服务" FontSize="11"
+                   Foreground="{DynamicResource OnSurfaceMuted}" VerticalAlignment="Center" />
+      </StackPanel>
 
-      <Grid Grid.Column="2" RowDefinitions="Auto,Auto" RowSpacing="13" VerticalAlignment="Center">
-        <Grid ColumnDefinitions="*,Auto">
-          <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
-            <Ellipse x:Name="StatusPulse" Width="6" Height="6" Fill="{DynamicResource Success}" VerticalAlignment="Center" />
-            <TextBlock x:Name="StatusText" Text="正在启动本地服务" FontSize="13"
-                       Foreground="{DynamicResource OnSurfaceVariant}" VerticalAlignment="Center" />
-          </StackPanel>
-          <TextBlock x:Name="PercentText" Grid.Column="1" Text="0%" FontSize="10"
-                     Foreground="{DynamicResource OnSurfaceMuted}" VerticalAlignment="Center" />
+      <Border x:Name="ProgressTrack" Width="270" Height="4" CornerRadius="2"
+              Background="{DynamicResource SurfaceHighest}" ClipToBounds="True">
+        <Grid>
+          <Border x:Name="ProgressBase" Height="4" CornerRadius="2" HorizontalAlignment="Left"
+                  Background="{DynamicResource Primary}" />
+          <Border x:Name="ProgressShine" Width="100" Height="4" CornerRadius="2" HorizontalAlignment="Left"
+                  Opacity="0.55">
+            <Border.Background>
+              <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
+                <GradientStop Offset="0" Color="#00FFFFFF" />
+                <GradientStop Offset="0.5" Color="#FFFFFFFF" />
+                <GradientStop Offset="1" Color="#00FFFFFF" />
+              </LinearGradientBrush>
+            </Border.Background>
+          </Border>
         </Grid>
-        <Border x:Name="ProgressTrack" Grid.Row="1" Height="4" CornerRadius="2"
-                Background="{DynamicResource SurfaceHighest}" ClipToBounds="True">
-          <Grid>
-            <Border x:Name="ProgressBase" Height="4" CornerRadius="2" HorizontalAlignment="Left"
-                    Background="{DynamicResource Primary}" />
-            <Border x:Name="ProgressShine" Width="130" Height="4" CornerRadius="2" HorizontalAlignment="Left"
-                    Opacity="0.55">
-              <Border.Background>
-                <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
-                  <GradientStop Offset="0" Color="#00FFFFFF" />
-                  <GradientStop Offset="0.5" Color="#FFFFFFFF" />
-                  <GradientStop Offset="1" Color="#00FFFFFF" />
-                </LinearGradientBrush>
-              </Border.Background>
-            </Border>
-          </Grid>
-        </Border>
-      </Grid>
-
-      <TextBlock Grid.Column="3" Text="v0.7.4" FontSize="9" Margin="20,0,0,0"
-                 Foreground="{DynamicResource OnSurfaceMuted}" VerticalAlignment="Center" />
-    </Grid>
+      </Border>
+    </StackPanel>
   </Border>
 </Window>

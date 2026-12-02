@@ -10,7 +10,8 @@ public sealed partial class SplashWindow : Window
 {
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(16) };
     private readonly Stopwatch clock = Stopwatch.StartNew();
-    private readonly ScaleTransform logoScale = new(1, 1);
+    private readonly ScaleTransform cardScale = new(1, 1);
+    private readonly TranslateTransform cardMove = new();
     private readonly TranslateTransform shine = new();
     private bool closing;
 
@@ -18,7 +19,10 @@ public sealed partial class SplashWindow : Window
     {
         InitializeComponent();
         Opacity = 0;
-        LogoMark.RenderTransform = logoScale;
+        var cardTransform = new TransformGroup();
+        cardTransform.Children.Add(cardScale);
+        cardTransform.Children.Add(cardMove);
+        SplashCard.RenderTransform = cardTransform;
         ProgressShine.RenderTransform = shine;
         timer.Tick += (_, _) => Advance();
         Opened += (_, _) =>
@@ -46,19 +50,21 @@ public sealed partial class SplashWindow : Window
     {
         if (closing || ProgressTrack.Bounds.Width <= 1)
             return;
+
         double elapsed = clock.Elapsed.TotalSeconds;
         Opacity = Math.Min(1, elapsed / 0.18);
 
-        double pulse = 1 + 0.065 * Math.Sin(elapsed * Math.PI * 2 / 1.5);
-        logoScale.ScaleX = logoScale.ScaleY = pulse;
+        // The whole splash composition enters as one unit: fade, rise and scale.
+        double entrance = 1 - Math.Pow(1 - Math.Min(1, elapsed / 0.45), 3);
+        cardScale.ScaleX = cardScale.ScaleY = 0.985 + 0.015 * entrance;
+        cardMove.Y = 10 * (1 - entrance);
         StatusPulse.Opacity = 0.35 + 0.65 * (0.5 + 0.5 * Math.Sin(elapsed * Math.PI * 2 / 1.1));
 
         double track = ProgressTrack.Bounds.Width;
         double progress = Math.Min(0.92, 0.12 + elapsed * 0.42);
         ProgressBase.Width = track * progress;
-        PercentText.Text = $"{(int)Math.Round(progress * 100)}%";
 
-        double shineWidth = ProgressShine.Bounds.Width > 0 ? ProgressShine.Bounds.Width : 130;
+        double shineWidth = ProgressShine.Bounds.Width > 0 ? ProgressShine.Bounds.Width : 100;
         shine.X = -shineWidth + ((elapsed * 190) % (track + shineWidth));
 
         int dots = 1 + (int)(elapsed * 3) % 3;

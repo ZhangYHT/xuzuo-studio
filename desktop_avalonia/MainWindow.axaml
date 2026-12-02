@@ -128,14 +128,7 @@
             PointerPressed="TitleBarPointerPressed">
       <Grid ColumnDefinitions="*,Auto" Margin="14,0,0,0">
         <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
-          <Border Width="22" Height="22" CornerRadius="7" Background="{DynamicResource Primary}">
-            <Grid>
-              <Border Width="10" Height="10" BorderBrush="{DynamicResource SurfaceLow}" BorderThickness="2.5,2.5,0,0"
-                      HorizontalAlignment="Left" VerticalAlignment="Top" Margin="5,5,0,0" />
-              <Ellipse Width="5" Height="5" Fill="{DynamicResource Tertiary}" HorizontalAlignment="Right"
-                       VerticalAlignment="Bottom" Margin="0,0,3,3" />
-            </Grid>
-          </Border>
+          <Image Source="avares://Xuzuo.Desktop/Assets/xuzuo.png" Width="22" Height="22" />
           <TextBlock Text="{Binding WindowTitle}" FontSize="12.5" FontWeight="500" VerticalAlignment="Center"
                      TextTrimming="CharacterEllipsis" MaxWidth="360" />
         </StackPanel>
