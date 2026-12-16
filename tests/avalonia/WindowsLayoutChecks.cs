@@ -36,14 +36,14 @@ internal static class WindowsLayoutChecks
 
                 await model.LoadAsync();
                 Require(model.Connection == "本机已连接", $"Failed to load the isolated workspace: {model.Message}");
-                await VerifyPageAsync("home", "查看队列", "打开作品库");
+                await VerifyPageAsync("home", "查看队列", "新建作品");
                 await VerifyPageAsync("queue", "查看稿件", "下一页");
                 await VerifyPageAsync("works", "新建作品", "编辑作品", "批量编辑");
                 await VerifyPageAsync("accounts", model.AccountsPage!.AddCaption, "登录抖音", "创作者中心");
                 await VerifyPageAsync("receipts", "查看记录", "导出本条");
                 await VerifyPageAsync("trash", "查看详情", "恢复所选", "彻底删除…");
                 await VerifyPageAsync("settings", "保存配置", "核对连接");
-                await VerifyPageAsync("guide", "账号管理", "导入素材", "发布记录");
+                await VerifyGuideAsync();
                 exitCode = 0;
             }
             catch (Exception error)
@@ -54,6 +54,37 @@ internal static class WindowsLayoutChecks
             {
                 window.Close();
                 deadline.Cancel();
+            }
+
+            async Task VerifyGuideAsync()
+            {
+                model.NavigateCommand.Execute("works");
+                await model.NavigationLoad;
+                await LayoutAsync();
+                model.StartGuideCommand.Execute(null);
+                await model.NavigationLoad;
+                await LayoutAsync();
+                Require(model.IsGuiding && model.GuideSteps.Length == model.GuideStepTotal,
+                    "The tour must offer every onboarding step.");
+                foreach (string caption in new[] { "退出引导", "上一步", "下一步" })
+                {
+                    var button = window.GetVisualDescendants().OfType<Button>()
+                        .SingleOrDefault(candidate => candidate.IsEffectivelyVisible && Equals(candidate.Content, caption));
+                    Require(button is not null && FitsClient(button, window), $"guide: {caption} must fit the visible Win32 client.");
+                }
+                var callout = window.GetVisualDescendants().OfType<Border>()
+                    .Single(control => control.Name == "GuideCallout" && control.IsEffectivelyVisible);
+                Require(FitsClient(callout, window), "The guide callout must fit the visible Win32 client.");
+                foreach (var step in model.GuideSteps)
+                {
+                    model.SelectedGuideStep = step;
+                    await LayoutAsync();
+                    Require(FitsClient(callout, window), $"guide step {step.Number} callout must fit the visible Win32 client.");
+                }
+                model.StopGuideCommand.Execute(null);
+                await LayoutAsync();
+                Require(!model.IsGuiding, "Leaving the tour must hide the overlay.");
+                Console.WriteLine($"{model.SelectedPage.Label}: guided tour fits the client on every step.");
             }
 
             async Task VerifyPageAsync(string page, params string[] actions)

@@ -1,5 +1,7 @@
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -30,6 +32,7 @@ internal static class ImportGroupingChecks
             var second = Row(review, "同目录", "02图文.png");
             var removed = Row(review, "同目录", "03不导入.png");
             var outside = Row(review, "另一个目录", "01图文.png");
+            VerifyRename(dialog, review, first);
             removed.IsIncluded = false;
             var mode = dialog.GetVisualDescendants().OfType<CheckBox>()
                 .Single(control => Equals(control.Content, "按目录合为图文"));
@@ -65,7 +68,7 @@ internal static class ImportGroupingChecks
 
             var works = await client.GetAsync<ImportedWorks>("/api/v2/works");
             var merged = works.Items.Single(work => work.CategoryPath?.SequenceEqual(first.Group.CategoryPath) == true);
-            Require(merged.Body == first.Copy && merged.Assets is { Length: 2 } &&
+            Require(merged.Body == first.Copy && merged.Title == first.Group.Title && merged.Assets is { Length: 2 } &&
                 merged.Assets.Select(asset => asset.Name).SequenceEqual(new[] { second.Name, first.Name }),
                 "The stored multi-image work must preserve exactly the two retained files, their arranged order, and the explicitly chosen copy.");
             Require(works.Items.Any(work => work.CategoryPath?.SequenceEqual(outside.Group.CategoryPath) == true && work.Assets?.Length == 1),
@@ -181,6 +184,136 @@ internal static class ImportGroupingChecks
     {
         if (!condition)
             throw new InvalidOperationException(message);
+    }
+
+    internal static int RunReviewChecks()
+    {
+        AppBuilder.Configure<App>()
+            .UseSkia()
+            .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+            .SetupWithoutStarting();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        int exitCode = 1;
+        Dispatcher.UIThread.Post(async () =>
+        {
+            Window? owner = null;
+            ImportReviewWindow? dialog = null;
+            try
+            {
+                string[] names = ["封面.png", "第二张.png", "长文件名示例-第三张.png", "第四张.png", "视频素材.mp4", "第六张.png"];
+                var files = names.Select((name, index) => new ImportFile($"file-{index}", 0, $"素材/分类/{name}", null)).ToArray();
+                var groups = files.Select((file, index) => new ImportGroup(
+                    index == 0 ? "原标题" : $"原标题 {index + 1}",
+                    index == 0 ? "第一段正文文案" : $"正文文案 {index + 1}",
+                    index == 0 ? ["话题甲", "话题乙"] : [], index == 4 ? "video" : "image", [file.Id],
+                    ["素材", "分类"], "卡点", file.SourcePath)).ToArray();
+                using var client = new WorkspaceClient(new Uri("http://127.0.0.1:9"));
+                var review = new ImportReviewViewModel(new ImportPreview("preview", groups, ["导入警告"], [], files), client);
+                owner = new Window { Width = 1280, Height = 800 };
+                dialog = new ImportReviewWindow(review);
+                owner.Show();
+                dialog.Show(owner);
+                Dispatcher.UIThread.RunJobs();
+                VerifyHeader(dialog);
+                VerifyColumnLayout(dialog, 900);
+                VerifyRename(dialog, review, review.Rows[0]);
+                dialog.Width = 580;
+                dialog.Height = 500;
+                Dispatcher.UIThread.RunJobs();
+                VerifyColumnLayout(dialog, 580);
+                exitCode = 0;
+                Console.WriteLine("import review header, proportioned columns and click-twice rename passed");
+            }
+            catch (Exception error)
+            {
+                Console.Error.WriteLine(error);
+            }
+            finally
+            {
+                dialog?.Close();
+                owner?.Close();
+                deadline.Cancel();
+            }
+        });
+        Dispatcher.UIThread.MainLoop(deadline.Token);
+        return exitCode;
+    }
+
+    private static void VerifyHeader(ImportReviewWindow dialog)
+    {
+        var labels = dialog.GetVisualDescendants().OfType<TextBlock>().Where(text => text.IsEffectivelyVisible)
+            .Select(text => text.Text).ToHashSet();
+        foreach (string label in new[] { "文件名", "标题", "文件夹", "话题", "文案", "类型" })
+            Require(labels.Contains(label), $"The import list header must show the {label} column.");
+    }
+
+    private static void VerifyColumnLayout(ImportReviewWindow dialog, double width)
+    {
+        var list = dialog.FindControl<ListBox>("ImportRows") ?? throw new InvalidOperationException("The import list is missing.");
+        Require(list.IsEffectivelyVisible && list.Bounds.Width > 200, $"The import list must keep a usable width at {width}.");
+        foreach (var label in dialog.GetVisualDescendants().OfType<TextBlock>().Where(text => text.IsEffectivelyVisible &&
+            text.Text is "文件名" or "标题" or "文件夹" or "话题" or "文案" or "类型"))
+        {
+            var start = label.TranslatePoint(default, dialog);
+            var end = label.TranslatePoint(new Point(label.Bounds.Width, label.Bounds.Height), dialog);
+            Require(start is { } left && end is { } right && left.X >= 0 && right.X <= dialog.Bounds.Width + 1 && label.Bounds.Width > 0,
+                $"The {label.Text} column header must stay inside the {width}px preview window.");
+        }
+        var rows = list.GetVisualDescendants().OfType<ListBoxItem>()
+            .Where(item => item.IsEffectivelyVisible && item.Content is ImportReviewRow).ToArray();
+        Require(rows.Length > 0, "The import preview must render its rows.");
+        foreach (var item in rows)
+        {
+            var row = (ImportReviewRow)item.Content!;
+            var title = item.GetVisualDescendants().OfType<TextBlock>()
+                .FirstOrDefault(text => text.IsEffectivelyVisible && text.Text == row.Title);
+            var right = title?.TranslatePoint(new Point(title.Bounds.Width, 0), dialog);
+            Require(title is not null && right is { } edge && edge.X <= dialog.Bounds.Width + 1,
+                $"The import row must not overflow the {width}px preview window.");
+        }
+    }
+
+    private static void VerifyRename(ImportReviewWindow dialog, ImportReviewViewModel review, ImportReviewRow row)
+    {
+        review.SelectedRow = null;
+        Dispatcher.UIThread.RunJobs();
+        var item = dialog.GetVisualDescendants().OfType<ListBoxItem>()
+            .Single(control => control.IsEffectivelyVisible && ReferenceEquals(control.Content, row));
+        Point RowPoint() => item.TranslatePoint(new Point(item.Bounds.Width * 0.3, item.Bounds.Height / 2), dialog)
+            ?? throw new InvalidOperationException("The import row is not attached to the preview window.");
+
+        Click(dialog, RowPoint());
+        Dispatcher.UIThread.RunJobs();
+        Require(ReferenceEquals(review.SelectedRow, row) && !row.IsEditing,
+            "The first click must only select the import row.");
+
+        Click(dialog, RowPoint());
+        Dispatcher.UIThread.RunJobs();
+        var editor = item.GetVisualDescendants().OfType<TextBox>().Single(control => control.Name == "TitleEditor");
+        Require(row.IsEditing && editor.IsEffectivelyVisible && editor.IsFocused,
+            "A second click on the selected row must open the inline title editor with focus.");
+
+        editor.Text = "重命名后的标题";
+        dialog.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        Dispatcher.UIThread.RunJobs();
+        Require(!row.IsEditing && row.Title == "重命名后的标题" && row.Group.Title == "重命名后的标题",
+            "Enter must commit the renamed title into the import group used by the commit request.");
+
+        Click(dialog, RowPoint());
+        Dispatcher.UIThread.RunJobs();
+        Require(row.IsEditing, "The click-twice gesture must work again after a rename.");
+        editor = item.GetVisualDescendants().OfType<TextBox>().Single(control => control.Name == "TitleEditor");
+        editor.Text = "不应保存的标题";
+        dialog.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        Dispatcher.UIThread.RunJobs();
+        Require(!row.IsEditing && row.Title == "重命名后的标题" && row.Group.Title == "重命名后的标题",
+            "Esc must cancel the inline rename and keep the committed title.");
+    }
+
+    private static void Click(Window window, Point point)
+    {
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
     }
 
     private sealed record ImportedWorks(WorkItem[] Items);

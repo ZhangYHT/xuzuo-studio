@@ -111,32 +111,12 @@ def smoke(executable, native=False):
             shutil.rmtree(temporary)
 
 
-def network_smoke(executable):
-    root = (Path(os.environ.get("XUZUO_BUILD_OUTPUT", PROJECT / "output")) / "release-smoke" / VERSION).resolve()
-    root.mkdir(parents=True, exist_ok=True)
-    temporary = Path(tempfile.mkdtemp(prefix="network-", dir=root)).resolve()
-    if not temporary.is_relative_to(root):
-        raise RuntimeError("Network smoke escaped the isolated output directory")
-    target = temporary / "result.json"
-    flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
-    result = subprocess.run([str(executable), str(target)], cwd=temporary, timeout=25,
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **flags)
-    value = json.loads(target.read_text(encoding="utf-8")) if target.is_file() else {}
-    expected = {"default_ssl_verification", "default_opener", "bridge_fixture", "certificate_failure_handled"}
-    if result.returncode or set(value) != expected or not all(value.values()):
-        raise RuntimeError(f"Frozen network component check failed: {value}")
-    shutil.rmtree(temporary)
-    return value
-
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("executable", type=Path)
-    parser.add_argument("--network-executable", type=Path)
     args = parser.parse_args()
     executable = args.executable.resolve()
     files = audit_bundle(executable.parent)
     result = smoke(executable)
-    if args.network_executable:
-        result.update(network_smoke(args.network_executable.resolve()))
     print(json.dumps({**result, "bundle_files": len(files)}, ensure_ascii=False))

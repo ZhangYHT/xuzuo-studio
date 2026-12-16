@@ -50,6 +50,10 @@ Material You 的**形状、层级与色彩语义**（胶囊导航、色调表面
 | 数据行 | `Border.dataRow` | 下缘发丝线，行高由密度档控制 |
 | 表头 | `Border.dataHeader` | SurfaceHigh 圆角条 |
 | 动作条 | `Border.actionBar` | 上缘发丝线，页面底部 |
+| 统计磁贴 | `Border.statTile` + `statIcon` / `TextBlock.statValue` | 首页指标卡：图标、可点的去向链接、大号数值 |
+| 状态横幅 | `Border.homeBanner` + `success/warning/danger/primary` | 首页需要用户注意的状态，色调对应队列、执行器与采集的真实状态 |
+| 快捷磁贴 | `Button.quickTile` + `Border.quickIcon` | 右栏一键动作，悬停显示 SurfaceContainer 底 |
+| 状态行 | `Border.statusDot` + `TextBlock.statusValue` | 右栏运行状态：圆点与文字同色，`success/warning/danger` 三种语义 |
 | 导航 | `ListBox.nav` | 胶囊选中底（PrimaryContainer），Lucide 图标 + 文本 |
 | 按钮 | `Button` + `primary/tonal/text/danger/small/icon/fab` | 高 34，圆角 12 |
 | 图标 | `c:Icon` + `Theme/Icons.axaml` | Lucide（ISC），描边 1.9@24，跟随前景色 |
@@ -60,6 +64,19 @@ Material You 的**形状、层级与色彩语义**（胶囊导航、色调表面
 - 存储：`HKCU\\Software\\XuzuoStudio` 的 `InterfaceTheme`（0/1/2）与 `InterfaceDensity`（0/1/2）。
 - 密度通过窗口类 `density-compact|default|spacious` 生效，影响行高、卡片内距、动作条内距与页面间距。
 - 默认档必须在 **1076×536**（1366×768 / 125%）下保持常用项同屏；`CompactWindowChecks` 守着这条约束。
+
+### 工作台驾驶舱
+
+首页是「状态监控 + 调度队列 + 卡片总览」的组合：左列为主区（指标磁贴 → 状态横幅 → 最近接收），右列为 300px 宽的快捷操作、运行状态与工作区说明。
+
+| 区块 | 数据来源（不接假数据） |
+|---|---|
+| 指标磁贴（处理中 / 今日已接收 / 作品库 / 启用账号） | `GET /api/v4/overview`、`GET /api/v4/publication-queue` 的 counts |
+| 状态横幅 | 由队列 counts/error 与 `GET /api/v4/runtime-settings` 的执行器、采集错误派生 |
+| 最近接收 | `GET /api/v4/publication-queue?section=completed&limit=5` |
+| 运行状态（工作区 / 执行器 / 采集联动 / 客户端） | 连接状态、`runtime-settings`、`/api/health` 版本 |
+
+短窗口（`Window.short-client`）下右栏整体折叠，只保留主列，保证 1076×536 内同屏。
 
 ## 5. 可访问性与约束
 

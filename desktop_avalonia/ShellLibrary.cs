@@ -124,7 +124,7 @@ internal sealed partial class ShellViewModel
                     ? $"{account.Name} · {handle}" : account.Name)).ToArray();
             if (accountOptions.Length == 0)
                 return "请先在账号管理中添加并启用发布账号。";
-            var works = selection.Select(row => new PublicationWorkOption(row.Id!, row.Name, row.Revision, row.Schedule));
+            var works = selection.Select(row => new PublicationWorkOption(row.Id!, row.Name, row.Revision, row.Schedule, row.Tags));
             var restrictions = await restrictionRead;
             var arrangement = new PublicationArrangementViewModel(works, accountOptions, restrictions.Items, restrictions.Unavailable);
             pendingArrangement = await ShowArrangement(arrangement);

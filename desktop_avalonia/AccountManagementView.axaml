@@ -15,8 +15,8 @@
                AutomationProperties.Name="搜索账号" />
       <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding StatusFilters}"
                 SelectedItem="{Binding StatusFilter, Mode=TwoWay}" AutomationProperties.Name="账号状态筛选" />
-      <Button Grid.Column="2" Content="{Binding AddCaption}" Classes="primary" Click="AddClicked"
-              IsEnabled="{Binding CanAdd}" />
+      <Button x:Name="AddAccountButton" Grid.Column="2" Content="{Binding AddCaption}" Classes="primary"
+              Click="AddClicked" IsEnabled="{Binding CanAdd}" />
     </Grid>
     <Border Grid.Row="1" Background="{DynamicResource Rail}" Padding="10,7">
       <Grid ColumnDefinitions="2.05*,1.35*,1.25*,1.35*,1.35*,0.7*,1.35*" ColumnSpacing="9">
@@ -71,7 +71,8 @@
                  HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" Classes="muted" />
     </Grid>
     <WrapPanel Grid.Row="3" Orientation="Horizontal" ItemSpacing="7" LineSpacing="6">
-      <Button Content="登录抖音" Command="{Binding OpenCommand}" CommandParameter="open" IsEnabled="{Binding CanOpen}" />
+      <Button x:Name="LoginAccountButton" Content="登录抖音" Command="{Binding OpenCommand}" CommandParameter="open"
+              IsEnabled="{Binding CanOpen}" />
       <Button Content="访问主页" Command="{Binding OpenCommand}" CommandParameter="open-homepage" IsEnabled="{Binding CanOpen}" />
       <Button Content="创作者中心" Command="{Binding OpenCommand}" CommandParameter="open-creator" IsEnabled="{Binding CanOpen}" />
       <Button Content="采集绑定" Click="CollectionBindingClicked" IsEnabled="{Binding CanConfigureCollection}" />

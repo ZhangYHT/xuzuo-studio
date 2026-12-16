@@ -32,6 +32,7 @@ public sealed partial class LibraryFoldersView : UserControl
             Width = 408, SizeToContent = SizeToContent.Height, CanResize = false,
             WindowStartupLocation = WindowStartupLocation.CenterOwner
         };
+        dialog.Classes.Add("dialog");
         var cancel = new Button { Content = "返回", IsCancel = true };
         var confirm = new Button { Content = removing ? "移入回收站" : "保存", IsDefault = true };
         confirm.Classes.Add("primary");

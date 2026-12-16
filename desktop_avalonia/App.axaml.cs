@@ -16,7 +16,15 @@ public sealed partial class App : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
-        Window.WindowOpenedEvent.AddClassHandler<Window>((window, _) => UserPreferences.ApplyDensity(window));
+        Window.WindowOpenedEvent.AddClassHandler<Window>((window, _) =>
+        {
+            UserPreferences.ApplyDensity(window);
+            if (window.Owner is not Window owner)
+                return;
+            // A dialog inherits the application identity of the window that opened it.
+            window.Icon ??= owner.Icon;
+            WindowPlacement.FitInitialWindowsPlacement(window);
+        });
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             var args = desktop.Args ?? [];

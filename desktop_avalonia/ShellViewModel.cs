@@ -11,7 +11,7 @@ internal sealed partial class CatalogRow(string name, string detail, string time
     string? id = null, string latestPublication = "", string publicationCount = "", int revision = 0,
     string schedule = "立即发布", bool locked = false, string? folderId = null, string[]? categoryPath = null,
     string? latestAccount = null, bool hasRelatedQueueEntries = false, CatalogSearchFields? searchFields = null,
-    bool receiptCanRecycle = false, string? receiptRecycleReason = null) : ObservableObject
+    bool receiptCanRecycle = false, string? receiptRecycleReason = null, string[]? tags = null) : ObservableObject
 {
     private string? alphabeticName;
 
@@ -35,14 +35,13 @@ internal sealed partial class CatalogRow(string name, string detail, string time
     public CatalogSearchFields? SearchFields { get; } = searchFields;
     public bool ReceiptCanRecycle { get; } = receiptCanRecycle;
     public string? ReceiptRecycleReason { get; } = receiptRecycleReason;
+    public string[]? Tags { get; } = tags;
 
     [ObservableProperty] private bool isChecked;
 
     private static DateTimeOffset? ParseTime(string value) => DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture,
         DateTimeStyles.AssumeUniversal, out var timestamp) ? timestamp : null;
 }
-internal sealed record Statistic(string Label, string Value);
-
 internal sealed partial class ShellViewModel : ObservableObject, IDisposable
 {
     internal static readonly CultureInfo Chinese = CultureInfo.GetCultureInfo("zh-CN");
@@ -66,15 +65,13 @@ internal sealed partial class ShellViewModel : ObservableObject, IDisposable
     [
         new("home", "工作台"), new("queue", "发布队列"), new("works", "作品库"),
         new("accounts", "账号管理"), new("receipts", "发布记录"), new("trash", "回收站"),
-        new("settings", "运行设置"), new("guide", "新手向导")
+        new("settings", "运行设置")
     ];
 
     public string[] SortOptions => IsWorks ? ["最近修改", "按文件夹", "按名称首字母", "最近发布时间", "按最近发布账号"]
         : ["最近接收", "按账号", "按名称首字母"];
     public bool IsHome => SelectedPage.Id == "home";
     public bool IsQueue => SelectedPage.Id == "queue";
-    public bool IsGuide => SelectedPage.Id == "guide";
-    public bool CanOpenGuidePublication => Guide is not null;
     public bool IsWorks => SelectedPage.Id == "works";
     public bool IsAccounts => SelectedPage.Id == "accounts";
     public bool IsTrash => SelectedPage.Id == "trash";
@@ -106,7 +103,6 @@ internal sealed partial class ShellViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsHome))]
     [NotifyPropertyChangedFor(nameof(IsQueue))]
-    [NotifyPropertyChangedFor(nameof(IsGuide))]
     [NotifyPropertyChangedFor(nameof(IsWorks))]
     [NotifyPropertyChangedFor(nameof(IsAccounts))]
     [NotifyPropertyChangedFor(nameof(IsTrash))]
@@ -121,9 +117,20 @@ internal sealed partial class ShellViewModel : ObservableObject, IDisposable
     private string connection = "尚未连接";
     public string ReloadCaption => Connection == "连接暂不可用" ? "重新连接" : "刷新";
     [ObservableProperty] private string windowTitle = "序作 · 投稿工作台";
+    [ObservableProperty] private OnboardingProgress? guide;
+    [ObservableProperty] private GuideStep[] guideSteps = [];
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanOpenGuidePublication))]
-    private OnboardingProgress? guide;
+    [NotifyPropertyChangedFor(nameof(GuideStepPosition))]
+    [NotifyPropertyChangedFor(nameof(GuideNextCaption))]
+    private GuideStep? selectedGuideStep;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(GuideProgressText))]
+    private int guideCompletedCount;
+    [ObservableProperty] private bool isGuiding;
+    public int GuideStepTotal => 4;
+    public string GuideProgressText => $"{GuideCompletedCount} / {GuideStepTotal}";
+    public string GuideStepPosition => SelectedGuideStep is { } step ? $"第 {step.Number} / {GuideStepTotal} 步" : "";
+    public string GuideNextCaption => SelectedGuideStep is { } step && step.Number >= GuideSteps.Length ? "完成" : "下一步";
     [ObservableProperty] private string dispatchMode = "";
     [ObservableProperty] private bool compactLayout;
     [ObservableProperty] private string message = "";
@@ -180,8 +187,6 @@ internal sealed partial class ShellViewModel : ObservableObject, IDisposable
             PreviewPage.IsOpen = false;
         CurrentCatalogRow = null;
         ActionMessage = "";
-        if (value.Id == "guide")
-            Guide = null;
         workspaceCursor = null;
         nextCatalogRefresh = 0;
         NavigationLoad = LoadAsync();
@@ -211,6 +216,116 @@ internal sealed partial class ShellViewModel : ObservableObject, IDisposable
     private void Navigate(string id) => SelectedPage = Navigation.Single(page => page.Id == id);
 
     [RelayCommand]
+    private void StartGuide()
+    {
+        if (GuideSteps.Length == 0)
+            return;
+        IsGuiding = true;
+        SelectedGuideStep = GuideSteps.FirstOrDefault(step => !step.Complete) ?? GuideSteps[^1];
+        FocusGuideStep(SelectedGuideStep);
+    }
+
+    [RelayCommand]
+    private void StopGuide() => IsGuiding = false;
+
+    private int GuideIndex => SelectedGuideStep is { } step
+        ? Array.FindIndex(GuideSteps, item => item.Number == step.Number) : -1;
+
+    private bool CanGuidePrevious => GuideIndex > 0;
+
+    [RelayCommand(CanExecute = nameof(CanGuidePrevious))]
+    private void GuidePrevious()
+    {
+        int index = GuideIndex;
+        if (index > 0)
+            SelectedGuideStep = GuideSteps[index - 1];
+    }
+
+    [RelayCommand]
+    private void GuideNext()
+    {
+        if (!IsGuiding)
+            return;
+        int index = GuideIndex;
+        if (index >= 0 && index < GuideSteps.Length - 1)
+            SelectedGuideStep = GuideSteps[index + 1];
+        else
+            FinishGuide();
+    }
+
+    private void FinishGuide()
+    {
+        IsGuiding = false;
+        ActionMessage = "新手向导已完成，可从左侧「新手向导」随时重新打开。";
+    }
+
+    partial void OnGuideStepsChanged(GuideStep[] value)
+    {
+        OnPropertyChanged(nameof(GuideStepPosition));
+        OnPropertyChanged(nameof(GuideNextCaption));
+        GuidePreviousCommand.NotifyCanExecuteChanged();
+    }
+
+    partial void OnSelectedGuideStepChanged(GuideStep? value)
+    {
+        OnPropertyChanged(nameof(GuideStepPosition));
+        OnPropertyChanged(nameof(GuideNextCaption));
+        GuidePreviousCommand.NotifyCanExecuteChanged();
+        FocusGuideStep(value);
+    }
+
+    /// <summary>Keeps the tour on the page whose control it highlights.</summary>
+    private void FocusGuideStep(GuideStep? step)
+    {
+        if (!IsGuiding || step is null || SelectedPage.Id == step.Page)
+            return;
+        _ = FocusGuideStepAsync(step);
+    }
+
+    private async Task FocusGuideStepAsync(GuideStep step)
+    {
+        try
+        {
+            Navigate(step.Page);
+            await NavigationLoad;
+        }
+        catch (Exception)
+        {
+            // A failing page load keeps the spotlight on the current screen; the next poll retries.
+        }
+    }
+
+    private void ApplyGuide(OnboardingProgress progress)
+    {
+        int? current = SelectedGuideStep?.Number;
+        Guide = progress;
+        GuideSteps =
+        [
+            new(1, "核实账号", progress.AccountAction,
+                progress.ActiveAccount ? "选中账号后点「登录抖音」扫码，核验完成后自动继续。"
+                    : "点右上角「添加账号」，在弹出的窗口里扫码登录。",
+                progress.VerifiedAccount, "accounts", progress.ActiveAccount ? "accounts-login" : "accounts-add"),
+            new(2, "整理素材", progress.LibraryAction,
+                "点「导入文件／ZIP」选择图文、视频或整包 ZIP，在预览里确认后再导入。",
+                progress.Works, "works", "works-import"),
+            new(3, "安排投稿", progress.QueueAction,
+                "在列表勾选作品，再点「发布作品」勾选账号并确认。",
+                progress.OutstandingQueue || progress.CompletedQueue || progress.Received, "works", "works-arrange"),
+            new(4, "查看投稿结果", progress.ReceiptAction,
+                "点「查看记录」查看平台回执，可预览原图、截图并打包导出。",
+                progress.Received, "receipts", "receipts-open")
+        ];
+        GuideCompletedCount = GuideSteps.Count(step => step.Complete);
+        SelectedGuideStep = current is { } number
+            ? GuideSteps.FirstOrDefault(step => step.Number == number)
+            : IsGuiding ? SelectedGuideStep : GuideSteps.FirstOrDefault(step => !step.Complete);
+        if (IsGuiding && SelectedGuideStep?.Complete == true)
+            SelectedGuideStep = GuideSteps.FirstOrDefault(step => !step.Complete) ?? SelectedGuideStep;
+        if (IsGuiding && GuideSteps.All(step => step.Complete))
+            FinishGuide();
+    }
+
+    [RelayCommand]
     private Task ReloadAsync() => LoadAsync();
 
     [RelayCommand]
@@ -218,22 +333,6 @@ internal sealed partial class ShellViewModel : ObservableObject, IDisposable
 
     [RelayCommand]
     private Task SeeRecentPublicationsAsync() => OpenTopLevelQueueAsync("completed");
-
-    [RelayCommand]
-    private Task OpenGuidePublicationAsync() => Guide?.PublicationDestination switch
-    {
-        OnboardingDestination.Processing => OpenTopLevelQueueAsync("processing"),
-        OnboardingDestination.Completed => OpenTopLevelQueueAsync("completed"),
-        OnboardingDestination.Receipts => NavigateFromGuideAsync("receipts"),
-        OnboardingDestination.Works => NavigateFromGuideAsync("works"),
-        _ => Task.CompletedTask
-    };
-
-    private Task NavigateFromGuideAsync(string page)
-    {
-        Navigate(page);
-        return NavigationLoad;
-    }
 
     private Task OpenTopLevelQueueAsync(string section)
     {
@@ -257,14 +356,6 @@ internal sealed partial class ShellViewModel : ObservableObject, IDisposable
             return LoadAsync();
         Navigate("queue");
         return NavigationLoad;
-    }
-
-    [RelayCommand]
-    private async Task ImportFromGuideAsync()
-    {
-        Navigate("works");
-        await NavigationLoad;
-        await ImportCommand.ExecuteAsync("files");
     }
 
     [RelayCommand]
@@ -317,6 +408,7 @@ internal sealed partial class ShellViewModel : ObservableObject, IDisposable
                 await RecoverArrangementAsync(load.Token);
                 load.Token.ThrowIfCancellationRequested();
                 DispatchMode = service.DispatchMode;
+                serviceVersion = health.Version;
                 WindowTitle = $"序作 · 投稿工作台 {health.Version}";
                 RuntimePage!.Updates.Installed = ReleaseUpdateClient.ParseVersion(health.Version);
                 // The launcher supervises installed releases; an isolated smoke window never calls GitHub.
@@ -330,19 +422,16 @@ internal sealed partial class ShellViewModel : ObservableObject, IDisposable
                 case "home":
                     var overviewTask = client.GetAsync<Overview>("/api/v4/overview", load.Token);
                     var recentTask = client.GetAsync<QueuePage>("/api/v4/publication-queue?section=completed&limit=5", load.Token);
-                    await Task.WhenAll(overviewTask, recentTask);
+                    var guideTask = client.GetAsync<OnboardingProgress>("/api/v4/onboarding", load.Token);
+                    var runtimeTask = RuntimePage!.LoadAsync(load.Token);
+                    await Task.WhenAll(overviewTask, recentTask, guideTask, runtimeTask);
                     load.Token.ThrowIfCancellationRequested();
                     var overview = await overviewTask;
                     var recent = await recentTask;
                     workspaceCursor = overview.Cursor;
-                    Statistics =
-                    [
-                        new("处理中", recent.Counts.Processing.ToString(Chinese)),
-                        new("今日已接收", overview.ReceivedToday.ToString(Chinese)),
-                        new("作品库", overview.Works.ToString(Chinese)),
-                        new("启用账号", overview.Accounts.ToString(Chinese))
-                    ];
                     RecentPublications = recent.Items.Select(item => new QueueRow(item)).ToArray();
+                    ApplyHomeCockpit(overview, recent, RuntimePage.Settings);
+                    ApplyGuide(await guideTask);
                     break;
                 case "queue":
                     string scope = QueueFilterQuery();
@@ -375,7 +464,7 @@ internal sealed partial class ShellViewModel : ObservableObject, IDisposable
                 case "guide":
                     var progress = await client.GetAsync<OnboardingProgress>("/api/v4/onboarding", load.Token);
                     load.Token.ThrowIfCancellationRequested();
-                    Guide = progress;
+                    ApplyGuide(progress);
                     break;
                 case "settings":
                     await RuntimePage!.LoadAsync(load.Token);
@@ -480,6 +569,8 @@ internal sealed partial class ShellViewModel : ObservableObject, IDisposable
                 if (IsQueue && CanShowExecutionPreview && PreviewPage is { IsOpen: true } preview)
                     await preview.RefreshAsync(() => QueueRows, cancellation);
             }
+            if (IsGuiding && !cancellation.IsCancellationRequested)
+                ApplyGuide(await client.GetAsync<OnboardingProgress>("/api/v4/onboarding", cancellation));
             pollFailures = 0;
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested || accountScope?.IsCancellationRequested == true) { }
@@ -515,7 +606,8 @@ internal sealed partial class ShellViewModel : ObservableObject, IDisposable
                 work.LatestAcceptedAt ?? "", $"{work.AcceptedAccountCount} 个账号 · {work.AcceptedSubmissionCount} 次",
                 work.Revision, work.Publication?.Mode == "platform_scheduled" ? $"定时 {work.Publication.ScheduledLabel}" : "立即发布",
                 work.Locked, work.FolderId, work.CategoryPath, work.LatestAcceptedAccountName, work.HasRelatedQueueEntries,
-                new CatalogSearchFields([work.Body], work.Tags, work.Assets, work.CategoryPath, work.AcceptedAccountNames))).ToArray();
+                new CatalogSearchFields([work.Body], work.Tags, work.Assets, work.CategoryPath, work.AcceptedAccountNames),
+                tags: work.Tags)).ToArray();
         }
         if (page == "receipts")
         {

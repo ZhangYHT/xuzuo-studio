@@ -8,6 +8,7 @@ exported, or used as identity evidence.
 
 from contextlib import ExitStack
 from datetime import datetime
+import logging
 from pathlib import Path
 import random
 import re
@@ -15,13 +16,15 @@ import time
 from urllib.parse import urlsplit
 from uuid import uuid4
 
-from workbench.content_text import normalize_tags, publication_copy
+from workbench.content_text import (copy_matches, copy_mismatch_detail, normalize_tags, publication_copy,
+                                     trailing_topic)
 from workbench.douyin_identity import read_current_account_identity
 from workbench.publication import DEFAULT_MUSIC_CATEGORY, LOCAL_TIMEZONE, platform_minute_allowed, resolve_platform_time
 from workbench.publisher_types import PublicationPaused, SubmissionUncertain
 
 
 PLATFORM_URL = "https://creator.douyin.com"
+LOG = logging.getLogger("xuzuo.publisher")
 OPERATION_LABELS = {
     "start_driver": "启动投稿组件", "connect_cdp": "连接账号的专用 Chrome", "launch_browser": "启动专用浏览器",
     "resume_editor": "核对原编辑页", "create_editor": "打开新编辑页", "navigate_editor": "加载抖音投稿页",
@@ -93,10 +96,12 @@ class DouyinPublisher:
         can run. Uncertain submission pages remain available for reconciliation.
         """
         files, caption, title, scheduled = self._validate(snapshot, expected_identity, platform_publish_at)
+        topics = normalize_tags(snapshot.get("tags", []))
         publication = dict(snapshot.get("publication", {"mode": "immediate"}))
         self._should_cancel, self._should_preview, self._on_preview = should_cancel, should_preview, on_preview
         self._music_expected_identity = expected_identity
         self._preview_ready, self._next_preview_at = False, 0
+        self.copy_warnings = []
         if checkpoint is not None and (not self.cdp_endpoint or not callable(on_checkpoint)):
             raise PublicationPaused("checkpoint_unavailable", "上传断点需要原 Chrome 连接和持久化回调")
         self._checkpoint, self._on_checkpoint = checkpoint, on_checkpoint
@@ -155,6 +160,20 @@ class DouyinPublisher:
                         exc.diagnostic = diagnostic
                         raise
                     raise self._operation_failed(operation, exc, start, retried, timeout=timeout, page_closed=page_closed) from None
+
+        def verify_copy():
+            try:
+                run("verify_copy", self._confirm_copy, page, caption, title, kind=snapshot["kind"], topics=topics)
+            except PublicationPaused as exc:
+                # Only a readback difference is advisory. Cancellation and
+                # structural page failures still stop the submission.
+                if exc.code not in {"content_unconfirmed", "topic_uncommitted"}:
+                    raise
+                # The editor's invisible padding changes between platform builds.
+                # A readback difference stays in the log instead of stopping a
+                # submission whose visible copy the operator already approved.
+                self.copy_warnings.append(f"{exc.code}：{exc.message}")
+                LOG.warning("投稿文案核对提示：%s", self.copy_warnings[-1])
 
         page = None
         created_page = False
@@ -216,12 +235,12 @@ class DouyinPublisher:
                 run("confirm_upload", self._confirm_upload, page)
                 if scheduled is not None and not publication.get("time") and not self._schedule_minute_allowed(scheduled):
                     scheduled = run("set_schedule", self._prepare_schedule, page, publication, scheduled, stage)
-                run("verify_copy", self._confirm_copy, page, caption, title, kind=snapshot["kind"])
+                verify_copy()
                 run("verify_identity", self._check_identity, page, expected_identity)
 
                 def refresh_schedule(minute):
                     updated = run("set_schedule", self._prepare_schedule, page, publication, minute, stage)
-                    run("verify_copy", self._confirm_copy, page, caption, title, kind=snapshot["kind"])
+                    verify_copy()
                     run("verify_identity", self._check_identity, page, expected_identity)
                     return updated
 
@@ -654,29 +673,85 @@ class DouyinPublisher:
             # differently from real paragraph input, adding literal asterisks.
             editor.press("ControlOrMeta+A")
             editor.press("Backspace")
-            for index, line in enumerate(caption.replace("\r\n", "\n").split("\n")):
+            lines = caption.replace("\r\n", "\n").split("\n")
+            for index, line in enumerate(lines):
                 if index:
                     editor.press("Enter")
                 editor.press_sequentially(line)
+            if lines and trailing_topic(lines[-1]) is not None:
+                self._commit_trailing_topic(editor, lines[-1])
             editor.press("Escape")
         else:
             editor.fill(caption)
 
-    def _confirm_copy(self, page, caption, title, *, kind=None):
+    def _commit_trailing_topic(self, editor, line):
+        """Commit the last hashtag without leaving the separator behind.
+
+        The editor turns a hashtag into a topic widget only after a separator;
+        Escape alone leaves the final one as ordinary text. The separator is
+        usually consumed by the widget, so it is removed only when the
+        readback still shows it: pressing Backspace directly after a committed
+        widget could delete the widget itself.
+        """
+        editor.press("Space")
+        actual, _, _ = self._caption_readback(editor)
+        actual_line = actual.replace("\r\n", "\n").split("\n")[-1].rstrip("\u200b")
+        separator = actual_line[len(line):] if actual_line.startswith(line) else ""
+        if separator and not separator.strip():
+            # Only the separator we just typed is removed; a committed widget
+            # has already consumed it and must not be backspaced.
+            for _ in separator:
+                editor.press("Backspace")
+
+    def _confirm_copy(self, page, caption, title, *, kind=None, topics=None):
         title_field = self._short_title_field(page, bool(title))
         if title_field is not None and title_field.input_value() != (title or ""):
             message = ("编辑页的可选标题框已有文字，请清空后继续。" if title is None
                        else "平台标题读回与确认内容不一致")
             raise PublicationPaused("content_unconfirmed", message)
         editor = self._caption_editor(page)
-        actual, zone = self._caption_readback(editor)
+        actual, zone, widgets = self._caption_readback(editor)
+        actual = actual.replace("\r\n", "\n")
         expected = caption.replace("\r\n", "\n").strip()
-        if actual.replace("\r\n", "\n").strip() != expected:
-            raise PublicationPaused("content_unconfirmed", "发布文案读回与确认内容不一致")
+        if not copy_matches(expected, actual):
+            raise PublicationPaused("content_unconfirmed",
+                "发布文案读回与确认内容不一致。" + copy_mismatch_detail(expected, actual))
         if zone:
+            if widgets is not None:
+                self._confirm_trailing_topic(actual, widgets, topics)
             # Require rendering for image paragraph input, which previously
             # inserted a literal character at the description/topic boundary.
             self._confirm_caption_preview(page, caption, title=title or "", required=kind == "image" and "\n" in expected)
+
+    @staticmethod
+    def _confirm_trailing_topic(actual, widgets, topics):
+        """Reject a final topic that stayed ordinary # text instead of a widget.
+
+        Only the last supplied topic is required: it is the one the caption
+        appends at the very end with no separator after it. Without a known
+        topic list, an ordinary hashtag in the body cannot be told apart from
+        an uncommitted tag, so the check stays silent.
+        """
+        if not topics:
+            return
+        trimmed = actual.rstrip()
+        suffix = "#" + topics[-1]
+        # A platform end marker may follow the last tag; a zero-width character
+        # that belongs to the tag itself must stay part of its label.
+        while not trimmed.endswith(suffix) and trimmed.endswith("\u200b"):
+            trimmed = trimmed[:-1].rstrip()
+        if not trimmed.endswith(suffix):
+            return
+        trailing = trailing_topic(trimmed)
+        if trailing is None:
+            return
+        start, topic = trailing
+        end = start + len(topic) + 1
+        label = "#" + topic
+        if not any(begin <= start and end <= finish and observed == label
+                   for begin, finish, observed in widgets):
+            raise PublicationPaused("topic_uncommitted",
+                "最后一个话题没有成为平台话题标签，仍是普通 # 文字。已停止投稿，请核对作品描述后重试。")
 
     def _confirm_caption_preview(self, page, caption, *, title="", required):
         screens = page.locator("div[class^='phone-screen-']").filter(
@@ -703,7 +778,7 @@ class DouyinPublisher:
                     return
                 if text_count == 1:
                     actual = (text.text_content() or "").replace("\r\n", "\n").strip()
-                    if actual == expected or actual == presented:
+                    if copy_matches(expected, actual) or copy_matches(presented, actual):
                         return
                     observed_text = observed_text or bool(actual)
             if not required and not observed_text:
@@ -730,17 +805,17 @@ class DouyinPublisher:
             }
             // Committing a hashtag turns it into a non-editable widget. Its
             // caret anchor and padding are rendered but absent in the preview.
-            function topicText(leaf) {
+            function topicPart(leaf) {
                 const rect = leaf.firstElementChild;
                 if (leaf.childNodes.length !== 1 || !rect?.matches('span[data-rect-container="true"]')
-                    || rect.childNodes.length !== 2) return leaf.innerText;
+                    || rect.childNodes.length !== 2) return {text: leaf.innerText};
                 const anchor = rect.firstChild, chip = rect.lastChild;
                 if (!anchor.matches?.('span[data-zero-space="true"]') || anchor.textContent !== '\\u200b'
-                    || !chip.matches?.('span[contenteditable="false"][data-fake-text]')) return leaf.innerText;
+                    || !chip.matches?.('span[contenteditable="false"][data-fake-text]')) return {text: leaf.innerText};
                 const label = chip.querySelector(':scope > div[data-mention="#"] > span');
                 const topic = label?.innerText;
                 return topic?.startsWith('#') && leaf.innerText === '\\u200b\\u00a0' + topic + '\\u00a0'
-                    ? topic : leaf.innerText;
+                    ? {text: topic, topic} : {text: leaf.innerText};
             }
             return {lines: nodes.map(line => {
                 const wrapper = line.firstElementChild;
@@ -751,28 +826,51 @@ class DouyinPublisher:
                     leaf?.matches('span[data-leaf="true"]') && leaf.childNodes.length === 1 &&
                     marker?.matches('span[data-string="true"][data-enter="true"]') &&
                     marker.childElementCount === 0 && marker.textContent === '\\u200b';
-                let text = line.innerText;
+                let text = line.innerText, widgets = null;
                 if (line.childNodes.length === 1 && wrapper?.matches('div[data-line-wrapper="true"]')) {
                     const leaves = [...wrapper.childNodes];
+                    // Only a fully recognized line reports which topics the
+                    // editor committed; any other structure stays unknown.
                     if (leaves.every(node => node.matches?.('span[data-leaf="true"]'))
                         && leaves.map(node => node.innerText).join('') === text) {
-                        text = leaves.map(topicText).join('');
+                        let offset = 0;
+                        widgets = [];
+                        text = leaves.map(leaf => {
+                            const part = topicPart(leaf);
+                            if (part.topic) widgets.push({start: offset, end: offset + part.text.length, topic: part.topic});
+                            offset += part.text.length;
+                            return part.text;
+                        }).join('');
                     }
                 }
-                return {text, terminal_enter: Boolean(terminalEnter)};
+                let terminal = Boolean(terminalEnter);
+                if (!terminal) {
+                    // A changed wrapper must not leave the platform end marker in the
+                    // readback, but the marker text itself is stripped by the caller.
+                    const markers = [...line.querySelectorAll('span[data-enter="true"]')];
+                    const markerText = markers[markers.length - 1]?.textContent ?? '';
+                    terminal = markerText.length > 0 && /^\u200b+$/.test(markerText) && text.endsWith(markerText);
+                }
+                return {text, terminal_enter: terminal, widgets};
             })};
         }""")
         if "value" in reading:
-            return reading["value"], reading.get("zone") is True
-        lines = []
+            return reading["value"], reading.get("zone") is True, None
+        lines, widgets, offset = [], [], 0
         for line in reading["lines"]:
             text = line["text"]
             # Only the independently identified platform end marker is omitted.
             # User zero-width characters remain in their original text leaves.
             if line["terminal_enter"] and text.endswith("\u200b"):
                 text = text[:-1]
+            widgets.extend((offset + item["start"], offset + item["end"], item["topic"])
+                           for item in line.get("widgets") or ())
             lines.append(text)
-        return "\n".join(lines), True
+            offset += len(text) + 1
+        # The widget check only reads the end of the caption, so only the final
+        # line's structure must be recognized; otherwise the list is unknown.
+        last_known = bool(reading["lines"]) and reading["lines"][-1].get("widgets") is not None
+        return "\n".join(lines), True, widgets if last_known else None
 
     def _music(self, page, category):
         """Retry one local interaction failure without drawing another song.

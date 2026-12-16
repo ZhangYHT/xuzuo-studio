@@ -28,19 +28,27 @@ internal static class HomeGuideChecks
         Require(model.QueueRows.Single(row => row.IsChecked).Item.Id == paused.Item.Id,
             "Navigating from Home must retain previous explicit checks.");
 
-        await OpenAsync("guide");
-        Require(model.Guide?.PublicationDestination == OnboardingDestination.Processing,
-            "An actionable queue must take precedence over previously received records.");
-        await ClickAsync("查看待处理投稿");
-        Require(model.IsQueue && model.QueueIsProcessing && model.QueueRows.Single(row => row.IsChecked).Item.Id == paused.Item.Id,
-            "The guide label must lead to the same processing destination, preserving checked items.");
+        await OpenAsync("home");
+        model.StartGuideCommand.Execute(null);
+        await model.NavigationLoad;
+        Dispatcher.UIThread.RunJobs();
+        Require(model.IsGuiding && model.SelectedGuideStep == model.GuideSteps[0] &&
+                !model.GuidePreviousCommand.CanExecute(null),
+            "The tour must open on the first unfinished step with no earlier step available.");
+        Require(model.SelectedPage.Id == "accounts",
+            "The tour must bring the screen of the current step on top before pointing at it.");
+        await ClickAsync("下一步");
+        Require(model.SelectedGuideStep == model.GuideSteps[1] && model.GuidePreviousCommand.CanExecute(null) &&
+                model.SelectedPage.Id == "works",
+            "Next must advance one step, enable Previous and move to that step's screen.");
+        await ClickAsync("上一步");
+        Require(model.SelectedGuideStep == model.GuideSteps[0] && model.GuideNextCommand.CanExecute(null) &&
+                model.SelectedPage.Id == "accounts",
+            "Previous must return to the earlier step and its screen.");
+        await ClickAsync("退出引导");
+        Require(!model.IsGuiding, "Leaving the tour must hide the overlay.");
         model.ClearQueueChecksCommand.Execute(null);
-
-        var noJobs = new OnboardingProgress(true, false, true, false, false, false);
-        Require(noJobs.PublicationDestination == OnboardingDestination.Works &&
-                (noJobs with { Received = true }).PublicationDestination == OnboardingDestination.Receipts &&
-                (noJobs with { CompletedQueue = true }).PublicationDestination == OnboardingDestination.Completed,
-            "Only available receipt or queue destinations should replace the works step.");
+        Dispatcher.UIThread.RunJobs();
 
         async Task OpenAsync(string page)
         {
@@ -55,7 +63,10 @@ internal static class HomeGuideChecks
             var button = window.GetVisualDescendants().OfType<Button>()
                 .Single(control => control.IsEffectivelyVisible && Equals(control.Content, label));
             Require(button.IsEnabled, $"The visible shortcut {label} must be usable.");
-            await ((IAsyncRelayCommand)button.Command!).ExecuteAsync(null);
+            if (button.Command is IAsyncRelayCommand asyncCommand)
+                await asyncCommand.ExecuteAsync(null);
+            else
+                button.Command!.Execute(null);
         }
     }
 

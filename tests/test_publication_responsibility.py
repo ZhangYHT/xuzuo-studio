@@ -1,11 +1,13 @@
 """Publication arrangement reads work content and preserves saved historical requests."""
 
 from copy import deepcopy
+import json
 import unittest
 from uuid import uuid4
 
 import test_explorer_adversary as fixtures
 import test_plan_batch_controls as http_fixtures
+from workbench import native_arrangements
 from workbench.errors import DomainError
 from workbench.store import Store, encode, now
 
@@ -173,6 +175,82 @@ class PublicationResponsibilityTests(unittest.TestCase):
         self.assertEqual(rejected["items"][0]["code"], "work_content_readonly")
         self.assertEqual(len(self.store.state()["tasks"]), 1)
 
+    def test_target_overrides_shape_only_the_snapshot_copy(self):
+        work = self.fixture.work(title="源名称")
+        account = self.fixture.accounts[0]
+        tags = ["甲", "乙", "丙", "丁", "戊", "己"]
+        result = self.store.create_batch({
+            "targets": [{**self.fixture.target(work, account), "overrides": {"title": " 本次名称 ", "tags": tags}}],
+            "start": False, "idempotency_key": uuid4().hex}, strict_targets=True)
+        self.assertEqual((result["succeeded"], result["failed"]), (1, 0))
+        snapshot = self.task(result["items"][0]["task_id"])["snapshot"]
+        self.assertEqual((snapshot["title"], snapshot["platform_title"]), ("本次名称", "本次名称"))
+        self.assertEqual(snapshot["tags"], tags)
+        draft = self.fixture.draft(work["id"])
+        self.assertEqual((draft["title"], draft["tags"]), ("源名称", ["源话题"]))
+
+    def test_target_overrides_reject_only_the_invalid_target(self):
+        work = self.fixture.work()
+        first, second = self.fixture.accounts[:2]
+        base = self.fixture.target(work, first)
+        invalid = [
+            {"title": "名" * 201},
+            {"tags": [f"标签{index}" for index in range(31)]},
+            {"tags": ["长" * 51]},
+            {"tags": "不是列表"},
+            {"title": 1},
+            {"body": "无权修改正文"},
+        ]
+        for overrides in invalid:
+            with self.subTest(overrides=overrides):
+                clean = self.fixture.work()
+                result = self.store.create_batch({
+                    "targets": [{**base, "overrides": overrides}, self.fixture.target(clean, second)],
+                    "start": False, "idempotency_key": uuid4().hex}, strict_targets=True)
+                self.assertEqual((result["succeeded"], result["failed"]), (1, 1))
+                self.assertEqual(result["items"][0]["code"], "invalid")
+                self.assertEqual(self.fixture.draft(work["id"])["tags"], ["源话题"])
+
+    def test_native_arrangement_keeps_overrides_for_replay_and_rejects_changed_ones(self):
+        work = self.fixture.work()
+        target = {**self.fixture.target(work, self.fixture.accounts[0]),
+                  "overrides": {"title": "确认名称", "tags": ["甲", "乙", "丙", "丁", "戊", "己"]}}
+        operation = uuid4().hex
+        with self.store.write() as db:
+            native_arrangements.remember(db, {"operation_id": operation, "targets": [target]})
+        with self.store.connect() as db:
+            self.assertEqual(native_arrangements.pending(db)["arrangement"]["targets"], [target])
+        result = self.store.create_batch({"targets": [target], "operation_id": operation, "expected_targets": 1,
+                                          "chunk_offset": 0, "start": True, "idempotency_key": uuid4().hex},
+                                         strict_targets=True)
+        self.assertEqual((result["succeeded"], result["failed"]), (1, 0))
+        self.assertEqual(self.task(result["items"][0]["task_id"])["snapshot"]["tags"],
+                         ["甲", "乙", "丙", "丁", "戊", "己"])
+        with self.assertRaises(DomainError) as conflict:
+            self.store.create_batch({"targets": [{**target, "overrides": {"title": "确认名称"}}],
+                                     "operation_id": operation, "expected_targets": 1, "chunk_offset": 0,
+                                     "start": True, "idempotency_key": uuid4().hex}, strict_targets=True)
+        self.assertEqual(conflict.exception.code, "batch_scope_conflict")
+
+    def test_native_arrangement_without_overrides_stays_compatible(self):
+        target = self.fixture.target(self.fixture.work(), self.fixture.accounts[1])
+        operation = uuid4().hex
+        with self.store.write() as db:
+            native_arrangements.remember(db, {"operation_id": operation, "targets": [target]})
+        with self.store.connect() as db:
+            stored = json.loads(db.execute("SELECT targets FROM native_arrangements WHERE id=?",
+                                           (operation,)).fetchone()[0])
+        self.assertEqual(stored, [target])
+
+    def test_native_arrangement_rejects_unbounded_or_unknown_overrides(self):
+        target = self.fixture.target(self.fixture.work(), self.fixture.accounts[0])
+        for overrides in ({"body": "正文"}, {"title": "名" * 201}, {"tags": ["长" * 51]},
+                          {"tags": [f"标签{index}" for index in range(31)]}, {"tags": "文本"}):
+            with self.subTest(overrides=overrides), self.assertRaises(DomainError):
+                with self.store.write() as db:
+                    native_arrangements.remember(db, {"operation_id": uuid4().hex,
+                                                      "targets": [{**target, "overrides": overrides}]})
+
 
 class PublicationResponsibilityHttpTests(unittest.TestCase):
     def setUp(self):
@@ -203,6 +281,19 @@ class PublicationResponsibilityHttpTests(unittest.TestCase):
         tasks = self.fixture.store.state()["tasks"]
         self.assertEqual(len(tasks), 1)
         self.assertEqual((tasks[0]["account_id"], tasks[0]["snapshot"]["body"]), (other, "已保存正文"))
+
+    def test_http_strict_batch_accepts_more_than_five_tags_as_one_override(self):
+        tags = ["甲", "乙", "丙", "丁", "戊", "己"]
+        result = self.fixture.request("/api/v3/publication-batches", {
+            "targets": [{"work_id": self.work["id"], "account_id": self.fixture.account,
+                         "expected_revision": self.work["revision"],
+                         "overrides": {"title": "窗口内改名", "tags": tags}}],
+            "start": False, "idempotency_key": uuid4().hex})
+        self.assertEqual((result["succeeded"], result["failed"]), (1, 0))
+        task = self.fixture.store.state("tasks", result["items"][0]["task_id"])["tasks"][0]
+        self.assertEqual((task["snapshot"]["title"], task["snapshot"]["tags"]), ("窗口内改名", tags))
+        work = self.fixture.store.state("drafts", self.work["id"])["drafts"][0]
+        self.assertEqual((work["title"], work["tags"]), ("生成HTTP稿件", ["已保存话题"]))
 
 
 if __name__ == "__main__":

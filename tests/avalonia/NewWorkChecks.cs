@@ -17,7 +17,7 @@ internal static class NewWorkChecks
         model.WorksFolderTree.Selected = model.WorksFolderTree.Roots.Single().Children.Single(folder => folder.FolderId == initial);
         Dispatcher.UIThread.RunJobs();
 
-        var button = owner.GetVisualDescendants().OfType<Button>().Single(control => Equals(control.Content, "新建作品"));
+        var button = owner.GetVisualDescendants().OfType<Button>().Single(control => control.IsEffectivelyVisible && Equals(control.Content, "新建作品"));
         Require(button.IsEffectivelyVisible && button.IsEnabled, "The work library must expose the New Work action directly.");
         var create = (IAsyncRelayCommand)button.Command!;
         var picker = model.PickImportFiles;

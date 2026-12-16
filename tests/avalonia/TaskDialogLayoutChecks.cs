@@ -81,11 +81,14 @@ internal static class TaskDialogLayoutChecks
         });
 
         var publish = new PublicationArrangementViewModel(Enumerable.Range(0, 25)
-            .Select(index => new PublicationWorkOption($"draft-{index}", $"合成稿件 {index + 1}", 1)).ToArray(),
+            .Select(index => new PublicationWorkOption($"draft-{index}", $"合成稿件 {index + 1}", 1, tags:
+                index == 0 ? ["甲", "乙", "丙", "丁", "戊", "己"] : ["示例"])).ToArray(),
             Enumerable.Range(0, 5).Select(index => new PublicationAccountOption($"account-{index}", $"合成账号 {index + 1}")).ToArray());
         await CheckAsync(owner, new PublishWindow(publish), dialog =>
         {
             Buttons(dialog, "取消", publish.ConfirmLabel, "上一组账号", "下一组账号");
+            Inside(dialog, Find<TextBlock>(dialog, item => item.Text == "标签"), "标签列头");
+            Inside(dialog, Find<TextBlock>(dialog, item => item.Text == publish.ManyTagsWarning), "标签数量提示");
             List(dialog, "发布账号和作品矩阵");
         });
 
@@ -178,6 +181,9 @@ internal static class TaskDialogLayoutChecks
         var closed = dialog.ShowDialog(owner);
         try
         {
+            Require(ReferenceEquals(dialog.Owner, owner) && !dialog.ShowInTaskbar && !dialog.CanMinimize &&
+                !dialog.CanMaximize && dialog.Classes.Contains("dialog"),
+                $"{dialog.Title} must behave as one owned dialog: no separate taskbar entry or window buttons.");
             const double scale = 1.25;
             dialog.SetRenderScaling(scale);
             dialog.Position = new PixelPoint(Area.Right + 37, Area.Y - 29);

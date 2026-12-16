@@ -27,23 +27,52 @@
     <Border IsVisible="{Binding !IsNewWork}">
       <vm:LibraryFoldersView x:Name="PreviewFolders" DataContext="{Binding FolderTree}" DragDrop.AllowDrop="True" />
     </Border>
-    <ListBox Grid.Column="1" Classes="records" ItemsSource="{Binding Rows}" SelectedItem="{Binding SelectedRow, Mode=TwoWay}">
-      <ListBox.ItemTemplate>
-        <DataTemplate x:DataType="vm:ImportReviewRow">
-          <Grid ColumnDefinitions="35,22,2*,2*,2.6*" ColumnSpacing="7" Margin="8,5" Background="Transparent"
-                DragDrop.AllowDrop="True">
-            <CheckBox IsChecked="{Binding IsIncluded, Mode=TwoWay}" AutomationProperties.Name="{Binding Name}" />
-            <Border Grid.Column="1" Background="Transparent" PointerPressed="BeginDraftDrag" IsVisible="{Binding ShowGrip}"
-                    Cursor="SizeAll" ToolTip.Tip="{Binding DragHint}" AutomationProperties.Name="{Binding DragHint}">
-              <TextBlock Text="⠿" VerticalAlignment="Center" HorizontalAlignment="Center" />
-            </Border>
-            <TextBlock Grid.Column="2" VerticalAlignment="Center" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" TextTrimming="CharacterEllipsis" />
-            <TextBlock Grid.Column="3" VerticalAlignment="Center" Text="{Binding Folder}" ToolTip.Tip="{Binding Folder}" TextTrimming="CharacterEllipsis" />
-            <TextBlock Grid.Column="4" VerticalAlignment="Center" Text="{Binding Copy}" ToolTip.Tip="{Binding Copy}" TextTrimming="CharacterEllipsis" />
-          </Grid>
-        </DataTemplate>
-      </ListBox.ItemTemplate>
-    </ListBox>
+    <Grid Grid.Column="1" RowDefinitions="Auto,*" RowSpacing="4">
+      <Border Classes="dataHeader">
+        <Grid ColumnDefinitions="26,18,1.5*,1.3*,1.3*,1.0*,1.5*,0.9*" ColumnSpacing="6">
+          <TextBlock Grid.Column="2" Classes="label" Text="文件名" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                     ToolTip.Tip="素材文件名" />
+          <TextBlock Grid.Column="3" Classes="label" Text="标题" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                     ToolTip.Tip="作品标题。在已选中的行上再点一次即可重命名" />
+          <TextBlock Grid.Column="4" Classes="label" Text="文件夹" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                     ToolTip.Tip="导入的文件夹" />
+          <TextBlock Grid.Column="5" Classes="label" Text="话题" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                     ToolTip.Tip="话题标签" />
+          <TextBlock Grid.Column="6" Classes="label" Text="文案" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                     ToolTip.Tip="正文文案" />
+          <TextBlock Grid.Column="7" Classes="label" Text="类型" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                     ToolTip.Tip="素材类型" />
+        </Grid>
+      </Border>
+      <ListBox x:Name="ImportRows" Grid.Row="1" Classes="records" ItemsSource="{Binding Rows}" SelectedItem="{Binding SelectedRow, Mode=TwoWay}">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:ImportReviewRow">
+            <Grid ColumnDefinitions="26,18,1.5*,1.3*,1.3*,1.0*,1.5*,0.9*" ColumnSpacing="6" Margin="12,4" Background="Transparent"
+                  DragDrop.AllowDrop="True" PointerPressed="RowPointerPressed">
+              <CheckBox IsChecked="{Binding IsIncluded, Mode=TwoWay}" AutomationProperties.Name="{Binding Name}" VerticalAlignment="Center" />
+              <Border x:Name="DragHandle" Grid.Column="1" Background="Transparent" PointerPressed="BeginDraftDrag" IsVisible="{Binding ShowGrip}"
+                      Cursor="SizeAll" ToolTip.Tip="{Binding DragHint}" AutomationProperties.Name="{Binding DragHint}">
+                <TextBlock Text="⠿" VerticalAlignment="Center" HorizontalAlignment="Center" />
+              </Border>
+              <TextBlock Grid.Column="2" VerticalAlignment="Center" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" TextTrimming="CharacterEllipsis" />
+              <TextBlock Grid.Column="3" VerticalAlignment="Center" Text="{Binding Title}" ToolTip.Tip="{Binding Title}" TextTrimming="CharacterEllipsis"
+                         IsVisible="{Binding !IsEditing}" />
+              <TextBlock Grid.Column="4" VerticalAlignment="Center" Text="{Binding Folder}" ToolTip.Tip="{Binding Folder}" TextTrimming="CharacterEllipsis"
+                         IsVisible="{Binding !IsEditing}" />
+              <TextBlock Grid.Column="5" VerticalAlignment="Center" Text="{Binding Tags}" ToolTip.Tip="{Binding Tags}" TextTrimming="CharacterEllipsis"
+                         IsVisible="{Binding !IsEditing}" />
+              <TextBlock Grid.Column="6" VerticalAlignment="Center" Text="{Binding Copy}" ToolTip.Tip="{Binding Copy}" TextTrimming="CharacterEllipsis" />
+              <TextBlock Grid.Column="7" VerticalAlignment="Center" Text="{Binding KindLabel}" ToolTip.Tip="{Binding KindLabel}" TextTrimming="CharacterEllipsis" />
+              <TextBox x:Name="TitleEditor" Grid.Column="3" Grid.ColumnSpan="3" VerticalAlignment="Center"
+                       MinHeight="24" Padding="6,1" CornerRadius="6" FontSize="12.5"
+                       Text="{Binding EditTitle, Mode=TwoWay}" IsVisible="{Binding IsEditing}"
+                       KeyDown="TitleEditorKeyDown" LostFocus="TitleEditorLostFocus"
+                       AutomationProperties.Name="标题" ToolTip.Tip="输入标题后按 Enter 提交，Esc 取消" />
+            </Grid>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </Grid>
     </Grid>
     <ListBox Grid.Row="2" Classes="records" ItemsSource="{Binding Replacements}" IsVisible="{Binding HasReplacements}" IsEnabled="{Binding CanReview}">
       <ListBox.ItemTemplate>

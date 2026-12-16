@@ -155,6 +155,13 @@
     <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}" />
     <Setter Property="FontSize" Value="13.5" />
   </Style>
+  <!-- Owned dialogs share the main window identity: one taskbar entry and no
+       independent minimize/maximize affordances. -->
+  <Style Selector="Window.dialog">
+    <Setter Property="ShowInTaskbar" Value="False" />
+    <Setter Property="CanMinimize" Value="False" />
+    <Setter Property="CanMaximize" Value="False" />
+  </Style>
 
   <!-- ============================ Typography ============================ -->
   <Style Selector="TextBlock">
@@ -293,6 +300,141 @@
     <Setter Property="BorderThickness" Value="0,0,0,1" />
     <Setter Property="Padding" Value="12,0" />
     <Setter Property="MinHeight" Value="36" />
+  </Style>
+
+  <!-- ============================ Workbench cockpit ============================ -->
+  <Style Selector="Border.statTile">
+    <Setter Property="Background" Value="{DynamicResource SurfaceContainer}" />
+    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="Padding" Value="14,12" />
+    <Setter Property="MinHeight" Value="96" />
+  </Style>
+  <Style Selector="Border.statIcon">
+    <Setter Property="Width" Value="26" />
+    <Setter Property="Height" Value="26" />
+    <Setter Property="CornerRadius" Value="9" />
+    <Setter Property="Background" Value="{DynamicResource PrimaryContainer}" />
+  </Style>
+  <Style Selector="Border.statIcon c|Icon">
+    <Setter Property="Foreground" Value="{DynamicResource OnPrimaryContainer}" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="TextBlock.statValue">
+    <Setter Property="FontSize" Value="30" />
+    <Setter Property="FontWeight" Value="500" />
+    <Setter Property="LineHeight" Value="33" />
+  </Style>
+  <Style Selector="Button.statLink">
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="Padding" Value="5,0" />
+    <Setter Property="MinHeight" Value="22" />
+    <Setter Property="CornerRadius" Value="8" />
+  </Style>
+  <Style Selector="Border.homeBanner">
+    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="Padding" Value="14,11" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Background" Value="{DynamicResource SurfaceContainer}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource OutlineVariant}" />
+  </Style>
+  <Style Selector="Border.homeBanner.success">
+    <Setter Property="Background" Value="{DynamicResource SuccessContainer}" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+  <Style Selector="Border.homeBanner.warning">
+    <Setter Property="Background" Value="{DynamicResource WarningContainer}" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+  <Style Selector="Border.homeBanner.danger">
+    <Setter Property="Background" Value="{DynamicResource DangerContainer}" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+  <Style Selector="Border.homeBanner.primary">
+    <Setter Property="Background" Value="{DynamicResource PrimaryContainer}" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+  <Style Selector="Border.bannerIcon">
+    <Setter Property="Width" Value="30" />
+    <Setter Property="Height" Value="30" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="Background" Value="{DynamicResource SurfaceLowest}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Border.bannerIcon c|Icon">
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource OnSurfaceVariant}" />
+  </Style>
+  <Style Selector="Border.homeBanner.success Border.bannerIcon c|Icon">
+    <Setter Property="Foreground" Value="{DynamicResource Success}" />
+  </Style>
+  <Style Selector="Border.homeBanner.warning Border.bannerIcon c|Icon">
+    <Setter Property="Foreground" Value="{DynamicResource Warning}" />
+  </Style>
+  <Style Selector="Border.homeBanner.danger Border.bannerIcon c|Icon">
+    <Setter Property="Foreground" Value="{DynamicResource Danger}" />
+  </Style>
+  <Style Selector="Border.homeBanner.primary Border.bannerIcon c|Icon">
+    <Setter Property="Foreground" Value="{DynamicResource OnPrimaryContainer}" />
+  </Style>
+  <Style Selector="Border.statusDot">
+    <Setter Property="Width" Value="7" />
+    <Setter Property="Height" Value="7" />
+    <Setter Property="CornerRadius" Value="999" />
+    <Setter Property="Background" Value="{DynamicResource Outline}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Border.statusDot.success">
+    <Setter Property="Background" Value="{DynamicResource Success}" />
+  </Style>
+  <Style Selector="Border.statusDot.warning">
+    <Setter Property="Background" Value="{DynamicResource Warning}" />
+  </Style>
+  <Style Selector="Border.statusDot.danger">
+    <Setter Property="Background" Value="{DynamicResource Danger}" />
+  </Style>
+  <Style Selector="TextBlock.statusValue">
+    <Setter Property="FontSize" Value="11.5" />
+    <Setter Property="Foreground" Value="{DynamicResource OnSurfaceVariant}" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="TextBlock.statusValue.success">
+    <Setter Property="Foreground" Value="{DynamicResource Success}" />
+  </Style>
+  <Style Selector="TextBlock.statusValue.warning">
+    <Setter Property="Foreground" Value="{DynamicResource Warning}" />
+  </Style>
+  <Style Selector="TextBlock.statusValue.danger">
+    <Setter Property="Foreground" Value="{DynamicResource Danger}" />
+  </Style>
+  <Style Selector="TextBlock.railTitle">
+    <Setter Property="FontSize" Value="12.5" />
+    <Setter Property="FontWeight" Value="600" />
+  </Style>
+  <Style Selector="Button.quickTile">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="7" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="MinHeight" Value="40" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+  </Style>
+  <Style Selector="Button.quickTile:pointerover /template/ Border#PART_Root">
+    <Setter Property="Background" Value="{DynamicResource SurfaceContainer}" />
+  </Style>
+  <Style Selector="Border.quickIcon">
+    <Setter Property="Width" Value="30" />
+    <Setter Property="Height" Value="30" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="Background" Value="{DynamicResource SurfaceHigh}" />
+  </Style>
+  <Style Selector="Border.quickIcon c|Icon">
+    <Setter Property="Foreground" Value="{DynamicResource OnSurfaceVariant}" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
   </Style>
   <Style Selector="Border.toast">
     <Setter Property="Background" Value="{DynamicResource InverseSurface}" />
@@ -636,5 +778,19 @@
   </Style>
   <Style Selector="Window.density-spacious StackPanel.page">
     <Setter Property="Spacing" Value="20" />
+  </Style>
+  <Style Selector="Window.density-compact Border.statTile">
+    <Setter Property="Padding" Value="12,10" />
+    <Setter Property="MinHeight" Value="86" />
+  </Style>
+  <Style Selector="Window.density-spacious Border.statTile">
+    <Setter Property="Padding" Value="18,15" />
+    <Setter Property="MinHeight" Value="108" />
+  </Style>
+  <Style Selector="Window.density-compact Button.quickTile">
+    <Setter Property="Padding" Value="6" />
+  </Style>
+  <Style Selector="Window.density-spacious Button.quickTile">
+    <Setter Property="Padding" Value="9" />
   </Style>
 </Styles>

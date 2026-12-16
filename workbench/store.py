@@ -1243,7 +1243,8 @@ class Store:
         return result
 
     def _queue(self, db, draft_id, expected_revision, planned_at=None, *, batch_id=None, authorize=False,
-               defer_start=False, target_account_id=None, overrides=None, placements=None, target_options=None):
+               defer_start=False, target_account_id=None, overrides=None, allow_content_overrides=False,
+               placements=None, target_options=None):
         reject_local_schedule(planned_at)
         options = target_options or {}
         if "platform_id" in options:
@@ -1252,14 +1253,21 @@ class Store:
         allowed = {"title", "platform_title", "body", "tags", "music_name", "music_category", "publication"}
         if not isinstance(changes, dict) or set(changes) - allowed:
             raise DomainError("本次投稿设置包含无效字段", field="overrides")
-        if changes:
+        if changes and not allow_content_overrides:
             raise DomainError("请先在作品库编辑并保存稿件，再安排发布账号", "work_content_readonly", 409,
+                              field="overrides")
+        # The arrangement window may only rename this one publication; the
+        # work draft keeps its saved content.
+        if set(changes) - {"title", "tags"}:
+            raise DomainError("安排发布只能临时修改作品名称和标签", "work_content_readonly", 409,
                               field="overrides")
         if target_account_id is not None and (not isinstance(target_account_id, str) or not target_account_id):
             raise DomainError("请选择有效的目标账号", field="account_id")
         row = self._row(db, "drafts", draft_id)
         self._revision(row, {"expected_revision": expected_revision})
         content = current_music_settings(json.loads(row["content"]))
+        if changes:
+            content = self._content(db, content, changes)
         effective_account_id = target_account_id or content.get("account_id")
         if effective_account_id:
             self._require_legacy_reconciled(db, draft_id, effective_account_id)
@@ -1467,13 +1475,16 @@ class Store:
                 for target in targets:
                     result = {"id": target["work_id"], "work_id": target["work_id"], "account_id": target["account_id"]}
                     try:
-                        if strict_targets and set(target) - {"work_id", "account_id", "expected_revision", "platform_id",
-                                                            "publication", "local_schedule", "local_due_at"}:
-                            raise DomainError("该项含有无法识别的发布选项，请重新确认渠道与排期", "unknown_target_option")
+                        if strict_targets:
+                            if set(target) - {"work_id", "account_id", "expected_revision", "platform_id",
+                                              "publication", "local_schedule", "local_due_at", "overrides"}:
+                                raise DomainError("该项含有无法识别的发布选项，请重新确认渠道与排期", "unknown_target_option")
+                            native_arrangements.validate_overrides(target.get("overrides"))
                         queued = self._queue(db, target["work_id"], target.get("expected_revision"), target.get("planned_at"),
                                              batch_id=batch_id, authorize=start, defer_start=complete is False,
                                              target_account_id=target["account_id"],
-                                             overrides=target.get("overrides"), placements=placements, target_options=target)
+                                             overrides=target.get("overrides"), allow_content_overrides=strict_targets,
+                                             placements=placements, target_options=target)
                         result.update(task_id=queued["id"], revision=queued["revision"], control_revision=1, ok=True,
                                       execution_authorized=queued.get("execution_authorized", start))
                     except DomainError as exc:

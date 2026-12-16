@@ -60,7 +60,7 @@
 
 1. 从 [GitHub Releases](https://github.com/ZhangYHT/xuzuo-studio/releases) 下载文件名含 `NativeRelease-x64` 的 Windows x64 安装包。
 2. 默认安装到 `%LOCALAPPDATA%\Programs\XuzuoStudio`。安装包尚未签名，Windows 可能提示“未知发布者”。
-3. 首次启动可从左侧打开「新手向导」，按工作区已有的账号、素材和发布记录提示下一步。
+3. 左侧「新手向导」会按账号、素材、投稿、结果四步做原地引导：先把对应界面带到前面，再高亮这一步该点的按钮，完成后自动跟进。
 
 ### 第一次发布
 
@@ -88,7 +88,7 @@
 | **发布记录** | 平台明确接收即生成回执，记录链接、公开时间、审核状态与截图，可按账号、日期、类型或批次筛选导出。 |
 | **采集联动** | 成功条目通知外部采集服务，按白名单账号增量入队；通知可查看处理结果并重试。 |
 | **回收站** | 作品、文件夹、账号、计划与回执统一回收，可按原层级恢复，彻底删除需要再次确认。 |
-| **新手向导** | 根据工作区已有的账号、素材与发布记录，给出下一步操作建议。 |
+| **新手向导** | 四步原地引导：高亮当前该操作的按钮并给出说明，完成一步自动跟进；可随时退出，进度取自工作区实际状态。 |
 
 ## 设计原则
 
@@ -309,5 +309,5 @@ python -m pip install --only-binary=:all: --index-url https://pypi.org/simple --
 <div align="center">
   <br>
   <sub><b>内容有序，发布有据。</b></sub><br>
-  <sub>Xuzuo Studio · 0.7.4 · Windows x64</sub>
+  <sub>Xuzuo Studio · 0.7.5 · Windows x64</sub>
 </div>

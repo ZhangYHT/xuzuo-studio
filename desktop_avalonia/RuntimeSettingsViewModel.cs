@@ -38,6 +38,15 @@ internal sealed partial class RuntimeSettingsViewModel(WorkspaceClient client) :
         { DispatchEnabled: false } => "已暂停接领 · 从队列选择任务可继续",
         _ => "正在读取运行状态"
     };
+    /// <summary>Short form for the workbench health card, where the full sentence would wrap.</summary>
+    public string ExecutorSummary => Settings switch
+    {
+        { DispatchMode: "isolated" } => "隔离验收 · 已关闭",
+        { DispatchMode: "starting" } => "正在启动",
+        { DispatchEnabled: true } => "正在接领任务",
+        { DispatchEnabled: false } => "已暂停接领",
+        _ => "未读取"
+    };
 
     public string CredentialState => Settings?.Collection.CredentialSaved == true
         ? "凭据已配置"
@@ -57,6 +66,7 @@ internal sealed partial class RuntimeSettingsViewModel(WorkspaceClient client) :
     partial void OnSettingsChanged(RuntimeSettings? value)
     {
         OnPropertyChanged(nameof(ExecutorState));
+        OnPropertyChanged(nameof(ExecutorSummary));
         OnPropertyChanged(nameof(CredentialState));
         OnPropertyChanged(nameof(LastConnection));
         OnPropertyChanged(nameof(CollectionProgress));

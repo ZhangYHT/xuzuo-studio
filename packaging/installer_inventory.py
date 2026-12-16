@@ -34,7 +34,7 @@ def write_inventory(path, entries):
     path.write_text("".join(rows), encoding="utf-8-sig")
 
 
-def generate(bundle, inventory, bootstrap, previous=None, edition="legacy"):
+def generate(bundle, inventory, bootstrap, previous=None, edition="native-release"):
     entries = []
     for path in bundle.rglob("*"):
         info = path.lstat()
@@ -68,5 +68,5 @@ if __name__ == "__main__":
     for name in ("bundle", "inventory", "bootstrap"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--previous", type=Path)
-    parser.add_argument("--edition", choices=("legacy", "native-candidate", "native-release"), default="legacy")
+    parser.add_argument("--edition", choices=("native-candidate", "native-release"), default="native-release")
     generate(**vars(parser.parse_args()))

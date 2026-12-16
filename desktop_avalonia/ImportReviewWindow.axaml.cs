@@ -44,6 +44,53 @@ public sealed partial class ImportReviewWindow : Window
             review.MoveDraft(row, target);
     }
 
+    private void RowPointerPressed(object? sender, PointerPressedEventArgs args)
+    {
+        if (DataContext is not ImportReviewViewModel review || sender is not Control { DataContext: ImportReviewRow row } root ||
+            !args.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+            return;
+        if (args.Source is Visual source && source.GetSelfAndVisualAncestors().OfType<Control>()
+                .Any(control => control is CheckBox or TextBox || control.Name == "DragHandle"))
+            return;
+        if (review.Rows.FirstOrDefault(candidate => candidate.IsEditing) is { } editing && !ReferenceEquals(editing, row))
+            editing.CommitEdit();
+        if (!review.CanReview || row.IsEditing || !ReferenceEquals(review.SelectedRow, row))
+            return;
+        row.BeginEdit();
+        if (root.GetVisualDescendants().OfType<TextBox>().FirstOrDefault(editor => editor.Name == "TitleEditor") is { } input)
+        {
+            input.Focus();
+            input.SelectAll();
+        }
+        args.Handled = true;
+    }
+
+    private void TitleEditorKeyDown(object? sender, KeyEventArgs args)
+    {
+        if (sender is not TextBox { DataContext: ImportReviewRow row } editor)
+            return;
+        if (args.Key == Key.Enter)
+        {
+            row.CommitEdit();
+            FocusRow(editor);
+            args.Handled = true;
+        }
+        else if (args.Key == Key.Escape)
+        {
+            row.CancelEdit();
+            FocusRow(editor);
+            args.Handled = true;
+        }
+    }
+
+    private void TitleEditorLostFocus(object? sender, RoutedEventArgs args)
+    {
+        if (sender is TextBox { DataContext: ImportReviewRow row })
+            row.CommitEdit();
+    }
+
+    private static void FocusRow(Control editor) => editor.FindAncestorOfType<ListBoxItem>()?.Focus();
+
     private void BeginDraftDrag(object? sender, PointerPressedEventArgs args)
     {
         if (draggedDraft is null && sender is Control { DataContext: ImportReviewRow row } &&

@@ -14,6 +14,11 @@
     #error Select one native package edition
   #endif
 #endif
+#ifndef NativeCandidate
+  #ifndef NativeRelease
+    #error Select NativeCandidate or NativeRelease
+  #endif
+#endif
 #ifdef NativeCandidate
   #define ShortcutName "序作 原生候选"
   #define StopShortcutName "退出序作原生候选"
@@ -52,10 +57,8 @@ UninstallDisplayIcon={app}\XuzuoStudio.exe
 OutputDir={#OutputDir}
 #ifdef NativeCandidate
 OutputBaseFilename=XuzuoStudio-Setup-{#AppVersion}-NativeCandidate-x64
-#elif Defined(NativeRelease)
-OutputBaseFilename=XuzuoStudio-Setup-{#AppVersion}-NativeRelease-x64
 #else
-OutputBaseFilename=XuzuoStudio-Setup-{#AppVersion}-x64
+OutputBaseFilename=XuzuoStudio-Setup-{#AppVersion}-NativeRelease-x64
 #endif
 Compression=lzma2
 SolidCompression=yes

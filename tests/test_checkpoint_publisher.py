@@ -423,9 +423,15 @@ class CheckpointPublisherTests(unittest.TestCase):
                 self.assertEqual(checkpoint["state"], "uploaded")
                 self.store.task_action(plan["id"], "cancel", {
                     "expected_revision": self.task(plan["id"])["control_revision"]})
+                # should_cancel polls the store at most twice a second, so the
+                # next stage may observe the cancelled task first and report
+                # execution_stopped. Stopping this tick makes the publisher
+                # take its own cancellation path deterministically.
+                self.worker.stop_event.set()
 
         self.checkpoint_hook = cancel_after_positive_upload
         first = self.run_plan()
+        self.worker.stop_event.clear()
         checkpoint = self.store.checkpoint_status(first["checkpoint"]["id"])
         self.assertEqual(self.task(first["id"])["status"], "cancelled")
         self.assertEqual(self.publisher_errors[-1]["code"], "cancelled")

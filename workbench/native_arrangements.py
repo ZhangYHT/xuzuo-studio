@@ -22,6 +22,35 @@ def _valid_id(value):
     return isinstance(value, str) and re.fullmatch(r"[a-f0-9]{32}", value)
 
 
+OVERRIDE_FIELDS = {"title", "tags"}
+TARGET_FIELDS = {"work_id", "account_id", "expected_revision"}
+
+
+def validate_overrides(overrides):
+    """Check one target's temporary title/tags without rewriting the request.
+
+    The exact payload is persisted for replay, so validation never normalizes
+    it: the batch chunk must still compare equal to the remembered targets.
+    """
+    if overrides is None:
+        return
+    if not isinstance(overrides, dict):
+        raise DomainError("本次投稿设置需要为对象", field="overrides")
+    if set(overrides) - OVERRIDE_FIELDS:
+        raise DomainError("本次投稿设置只能包含作品名称和标签", field="overrides")
+    if "title" in overrides:
+        title = overrides["title"]
+        if not isinstance(title, str) or len(title) > 200:
+            raise DomainError("作品名称需要为文本且最多 200 个字符", field="title")
+    if "tags" in overrides:
+        tags = overrides["tags"]
+        if not isinstance(tags, list) or any(not isinstance(tag, str) for tag in tags):
+            raise DomainError("标签需要为文本列表", field="tags")
+        unique = list(dict.fromkeys(tags))
+        if len(unique) > 30 or any(len(tag) > 50 for tag in unique):
+            raise DomainError("标签最多 30 个，每个最多 50 字", field="tags")
+
+
 def remember(db, data):
     operation = data.get("operation_id")
     targets = data.get("targets")
@@ -29,10 +58,12 @@ def remember(db, data):
         raise DomainError("缺少本次投稿确认编号或目标", field="targets")
     seen = set()
     for item in targets:
-        if (not isinstance(item, dict) or set(item) != {"work_id", "account_id", "expected_revision"}
+        if (not isinstance(item, dict) or not TARGET_FIELDS <= set(item) or set(item) - TARGET_FIELDS - {"overrides"}
                 or not _valid_id(item["work_id"]) or not _valid_id(item["account_id"])
                 or type(item["expected_revision"]) is not int or item["expected_revision"] < 1):
             raise DomainError("本次确认含有无效的作品或账号", field="targets")
+        if "overrides" in item:
+            validate_overrides(item["overrides"])
         pair = (item["work_id"], item["account_id"])
         if pair in seen:
             raise DomainError("同一作品与账号不能在本次确认中重复出现", field="targets")

@@ -13,7 +13,7 @@ internal static class DesignPreview
     private static readonly (string Id, string Name)[] Pages =
     [
         ("home", "01-workbench"), ("queue", "02-queue"), ("works", "03-works"), ("accounts", "04-accounts"),
-        ("receipts", "05-receipts"), ("trash", "06-trash"), ("settings", "07-settings"), ("guide", "08-guide"),
+        ("receipts", "05-receipts"), ("trash", "06-trash"), ("settings", "07-settings"),
     ];
 
     internal static int Run(string address, string output)
@@ -49,12 +49,28 @@ internal static class DesignPreview
                         restore.RequestedThemeVariant = ThemeVariant.Light;
                     await Settle();
                 }
+                model.StartGuideCommand.Execute(null);
+                await model.NavigationLoad;
+                await Settle();
+                Capture(window, Path.Combine(output, "light-08-guide.png"));
+                if (Application.Current is { } tourApp)
+                    tourApp.RequestedThemeVariant = ThemeVariant.Dark;
+                await Settle();
+                Capture(window, Path.Combine(output, "dark-08-guide.png"));
+                if (Application.Current is { } tourRestore)
+                    tourRestore.RequestedThemeVariant = ThemeVariant.Light;
+                model.StopGuideCommand.Execute(null);
+                await Settle();
                 if (WorkspaceClient.ParseEndpoint(["--connect", address]) is { } dialogsEndpoint)
                     await DialogPreview.CaptureAsync(window, dialogsEndpoint, Path.Combine(output, "dialogs"));
                 foreach (var width in new[] { 1076 })
                 {
                     window.Width = width;
                     window.Height = 536;
+                    model.NavigateCommand.Execute("home");
+                    await model.NavigationLoad;
+                    await Settle();
+                    Capture(window, Path.Combine(output, $"dense-{width}-home.png"));
                     model.NavigateCommand.Execute("queue");
                     await model.NavigationLoad;
                     await Settle();

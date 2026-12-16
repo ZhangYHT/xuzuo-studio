@@ -6,6 +6,7 @@
       <SolidColorBrush x:Key="SurfaceLowest" Color="#FFFFFF" />
       <SolidColorBrush x:Key="SurfaceLow" Color="#F6F3EB" />
       <SolidColorBrush x:Key="SurfaceContainer" Color="#F1EEE5" />
+      <SolidColorBrush x:Key="SurfaceContainerHigh" Color="#EEEBE2" />
       <SolidColorBrush x:Key="SurfaceHigh" Color="#EBE8DF" />
       <SolidColorBrush x:Key="SurfaceHighest" Color="#E5E2D9" />
       <SolidColorBrush x:Key="OnSurface" Color="#1D1B16" />
@@ -102,6 +103,7 @@
       <SolidColorBrush x:Key="SurfaceLowest" Color="#0E0D08" />
       <SolidColorBrush x:Key="SurfaceLow" Color="#1D1B16" />
       <SolidColorBrush x:Key="SurfaceContainer" Color="#212019" />
+      <SolidColorBrush x:Key="SurfaceContainerHigh" Color="#26251E" />
       <SolidColorBrush x:Key="SurfaceHigh" Color="#2C2A23" />
       <SolidColorBrush x:Key="SurfaceHighest" Color="#37352D" />
       <SolidColorBrush x:Key="OnSurface" Color="#EBE8DF" />

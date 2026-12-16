@@ -17,6 +17,7 @@ internal static class NativeConfirmation
             CanResize = false,
             WindowStartupLocation = WindowStartupLocation.CenterOwner
         };
+        dialog.Classes.Add("dialog");
         var cancel = new Button { Content = "返回", IsCancel = true };
         var confirm = new Button { Content = confirmCaption };
         confirm.Classes.Add("primary");

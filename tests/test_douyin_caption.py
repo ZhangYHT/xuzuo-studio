@@ -63,6 +63,30 @@ class ZoneCaptionReadbackTests(unittest.TestCase):
         self.assertEqual(self.read({"value": "原始\u200b文本"}), "原始\u200b文本")
         self.assertEqual(self.read({"lines": [{"text": "正文\u200b其他", "terminal_enter": False}]}), "正文\u200b其他")
 
+    def test_platform_padding_and_nbsp_separators_do_not_block_readback(self):
+        publisher = DouyinPublisher(ROOT / "output/tests/unused-caption-profile")
+        publisher._one = Mock(return_value=None)
+        publisher._confirm_caption_preview = Mock()
+        editor = Mock()
+        editor.evaluate.return_value = {"lines": [
+            {"text": "正文\u200b", "terminal_enter": True},
+            {"text": "#甲\u00a0#乙\u200b", "terminal_enter": True}]}
+        publisher._caption_editor = Mock(return_value=editor)
+        publisher._confirm_copy(Mock(), "正文\n#甲 #乙", "")
+        publisher._confirm_caption_preview.assert_called_once()
+
+    def test_mismatch_message_names_the_differing_line(self):
+        publisher = DouyinPublisher(ROOT / "output/tests/unused-caption-profile")
+        publisher._one = Mock(return_value=None)
+        editor = Mock()
+        editor.evaluate.return_value = {"lines": [
+            {"text": "正文\u200b", "terminal_enter": True},
+            {"text": "#甲 平台补充\u200b", "terminal_enter": True}]}
+        publisher._caption_editor = Mock(return_value=editor)
+        with self.assertRaises(PublicationPaused) as caught:
+            publisher._confirm_copy(Mock(), "正文\n#甲", "")
+        self.assertIn("第 2 行", str(caught.exception))
+
     def test_actual_visible_text_change_still_rejects_submission(self):
         publisher = DouyinPublisher(ROOT / "output/tests/unused-caption-profile")
         publisher._one = Mock(return_value=None)
@@ -84,13 +108,15 @@ class ZoneCaptionInputTests(unittest.TestCase):
 
     def test_rich_text_uses_real_paragraph_keys_without_altering_user_text(self):
         self.editor.evaluate.return_value = True
+        self.publisher._caption_readback = Mock(return_value=("正文*原文\n\n#话题* ", True, []))
         self.publisher._fill(Mock(), "正文*原文\n\n#话题*", "")
         self.assertEqual(self.editor.method_calls, [
             call.evaluate("element => element.isContentEditable"),
             call.press("ControlOrMeta+A"), call.press("Backspace"),
             call.press_sequentially("正文*原文"), call.press("Enter"),
             call.press_sequentially(""), call.press("Enter"),
-            call.press_sequentially("#话题*"), call.press("Escape"),
+            call.press_sequentially("#话题*"), call.press("Space"),
+            call.press("Backspace"), call.press("Escape"),
         ])
         self.editor.fill.assert_not_called()
 
@@ -151,6 +177,10 @@ class CaptionPreviewTests(unittest.TestCase):
             self.publisher._confirm_caption_preview(self.page, "正文\n#话题", required=True)
         self.publisher._wait.assert_not_called()
 
+    def test_preview_tolerates_platform_padding_and_widget_anchors(self):
+        self.text.text_content.return_value = "正文\u00a0#话题\u200b"
+        self.publisher._confirm_caption_preview(self.page, "正文\n#话题", required=True)
+
     def test_plain_image_caption_does_not_wait_for_absent_phone_preview(self):
         self.screen.count.return_value = 0
         editor = Mock()
@@ -198,6 +228,36 @@ class CaptionPreviewTests(unittest.TestCase):
         self.assertEqual(result, {"evidence": "fixture"})
         publisher._wait_image_upload.assert_called_once()
         self.text.text_content.assert_called_once()
+        publisher._submit.assert_called_once()
+
+    def test_readback_difference_is_logged_instead_of_stopping_the_submission(self):
+        publisher = self.publisher
+        caption = "生成正文\n#生成话题"
+        snapshot = {"kind": "image", "assets": [{"id": "generated-image"}]}
+        publisher._validate = Mock(return_value=(["generated.png"], caption, "", None))
+        publisher._check_identity = Mock()
+        publisher._upload = Mock()
+        publisher._fill = Mock()
+        publisher._music = Mock(return_value={"name": "生成曲目"})
+        publisher._schedule = Mock()
+        publisher._confirm_upload = Mock()
+        publisher._wait_image_upload = Mock()
+        publisher._confirm_copy = Mock(side_effect=PublicationPaused(
+            "content_unconfirmed", "发布文案读回与确认内容不一致"))
+        publisher._submit = Mock(return_value={"evidence": "fixture"})
+        context = Mock(pages=[self.page])
+        playwright = MagicMock()
+        playwright.__enter__.return_value.chromium.launch_persistent_context.return_value = context
+        fake_api = SimpleNamespace(Error=RuntimeError, TimeoutError=TimeoutError, sync_playwright=lambda: playwright)
+        with patch.dict(sys.modules, {"playwright.sync_api": fake_api}), \
+                patch("workbench.douyin.time.monotonic", side_effect=[0, 1]), \
+                self.assertLogs("xuzuo.publisher", level="WARNING") as logs:
+            result = publisher.publish(snapshot, account_id="fixture", expected_identity={})
+
+        self.assertEqual(result, {"evidence": "fixture"})
+        self.assertEqual(len(publisher.copy_warnings), 1)
+        self.assertIn("content_unconfirmed", publisher.copy_warnings[0])
+        self.assertIn("content_unconfirmed", logs.output[0])
         publisher._submit.assert_called_once()
 
     def test_extra_star_is_rejected(self):
@@ -509,17 +569,30 @@ class ZoneCaptionBrowserTests(unittest.TestCase):
                 '<span data-leaf="true"><span data-string="true">' + text + '</span></span>'
                 '<span data-leaf="true"><span data-string="true" data-enter="true">\u200b</span></span>'
                 '</div></div>')
-        second = ('<div class="ace-line" data-node="true"><div data-line-wrapper="true">'
-                  '<span data-leaf="true"><span data-string="true">#生成话题</span></span>'
+        topic = ('<span data-leaf="true"><span data-rect-container="true">'
+                 '<span data-zero-space="true">&#8203;</span><span contenteditable="false" data-fake-text=" ">'
+                 '<div data-mention="#">&nbsp;<span>#生成话题</span>&nbsp;</div></span></span></span>')
+        second = ('<div class="ace-line" data-node="true"><div data-line-wrapper="true">' + topic +
                   '<span data-leaf="true"><span data-string="true" data-enter="true">\u200b</span></span>'
                   '</div></div>')
-        self.page.set_content(STYLE + '<div class="zone-container" contenteditable="true">' + line + second + '</div>')
+        self.page.set_content(STYLE + '<style>[data-mention]{display:inline}</style>'
+                              '<div class="zone-container" contenteditable="true">' + line + second + '</div>')
         expected = text + "\n#生成话题"
         self.publisher._confirm_copy(self.page, expected, "")
         self.assertEqual(self.page.locator("[data-enter]").count(), 2)
         self.assertEqual(self.page.locator("[data-enter]").all_text_contents(), ["\u200b", "\u200b"])
         with self.assertRaises(PublicationPaused):
             self.publisher._confirm_copy(self.page, expected.replace("\u200b", ""), "")
+
+    def test_plain_text_final_topic_is_not_accepted_as_a_committed_widget(self):
+        self.page.set_content(STYLE + '<div class="zone-container" contenteditable="true">'
+            '<div class="ace-line" data-node="true"><div data-line-wrapper="true">'
+            '<span data-leaf="true"><span data-string="true">正文 #末话题</span></span>'
+            '<span data-leaf="true"><span data-string="true" data-enter="true">\u200b</span></span>'
+            '</div></div></div>')
+        with self.assertRaises(PublicationPaused) as caught:
+            self.publisher._confirm_copy(self.page, "正文 #末话题", "", topics=["末话题"])
+        self.assertEqual(caught.exception.code, "topic_uncommitted")
 
     def test_topic_widgets_preserve_exact_caption_and_independent_preview(self):
         topic = ('<span data-leaf="true"><span data-rect-container="true">'
@@ -755,6 +828,101 @@ class ZoneCaptionBrowserTests(unittest.TestCase):
             self.publisher._wait_image_upload(self.page, 1, timeout_ms=160)
         self.assertEqual(caught.exception.code, "upload_timeout")
         self.assertEqual(self.page.evaluate("window.submitClicks"), 0)
+
+
+class TrailingTopicInputTests(unittest.TestCase):
+    def setUp(self):
+        self.publisher = DouyinPublisher(ROOT / "output/tests/unused-caption-profile")
+        self.publisher._one = Mock(return_value=None)
+        self.publisher._pause = Mock()
+        self.editor = Mock()
+        self.publisher._caption_editor = Mock(return_value=self.editor)
+
+    def test_separator_left_visible_after_commit_is_removed(self):
+        self.editor.evaluate.return_value = True
+        caption = "生成正文\n#第一个 #末话题"
+        self.publisher._caption_readback = Mock(return_value=(caption + " ", True, []))
+        self.publisher._fill(Mock(), caption, "")
+        self.assertEqual(self.editor.press.call_args_list[-3:],
+                         [call("Space"), call("Backspace"), call("Escape")])
+
+    def test_separator_consumed_by_the_widget_is_not_backspaced(self):
+        self.editor.evaluate.return_value = True
+        caption = "生成正文\n#第一个 #末话题"
+        self.publisher._caption_readback = Mock(return_value=(caption, True, [(10, 14, "#末话题")]))
+        self.publisher._fill(Mock(), caption, "")
+        self.assertEqual(self.editor.press.call_args_list[-2:], [call("Space"), call("Escape")])
+
+    def test_plain_ending_does_not_read_the_editor_back(self):
+        self.editor.evaluate.return_value = True
+        self.publisher._caption_readback = Mock()
+        self.publisher._fill(Mock(), "生成正文\n#话题。", "")
+        self.publisher._caption_readback.assert_not_called()
+        self.assertEqual(self.editor.press.call_args_list[-1], call("Escape"))
+
+
+class CaptionWidgetReadbackTests(unittest.TestCase):
+    def test_committed_topic_offsets_are_reported_across_lines(self):
+        editor = Mock()
+        editor.evaluate.return_value = {"lines": [
+            {"text": "正文\u200b", "terminal_enter": True, "widgets": []},
+            {"text": "#甲 #乙\u200b", "terminal_enter": True,
+             "widgets": [{"start": 0, "end": 2, "topic": "#甲"}, {"start": 3, "end": 5, "topic": "#乙"}]},
+        ]}
+        self.assertEqual(DouyinPublisher._caption_readback(editor),
+                         ("正文\n#甲 #乙", True, [(3, 5, "#甲"), (6, 8, "#乙")]))
+
+    def test_unrecognized_line_structure_reports_widgets_as_unknown(self):
+        editor = Mock()
+        editor.evaluate.return_value = {"lines": [{"text": "正文\u200b", "terminal_enter": True}]}
+        self.assertEqual(DouyinPublisher._caption_readback(editor), ("正文", True, None))
+
+
+class TrailingTopicConfirmationTests(unittest.TestCase):
+    def setUp(self):
+        self.publisher = DouyinPublisher(ROOT / "output/tests/unused-caption-profile")
+        self.publisher._one = Mock(return_value=None)
+        self.publisher._confirm_caption_preview = Mock()
+        self.editor = Mock()
+        self.publisher._caption_editor = Mock(return_value=self.editor)
+        self.caption = "生成正文\n#第一个 #末话题"
+
+    def readback(self, widgets):
+        self.editor.evaluate.return_value = {"lines": [
+            {"text": "生成正文\u200b", "terminal_enter": True, "widgets": []},
+            {"text": "#第一个 #末话题\u200b", "terminal_enter": True, "widgets": widgets},
+        ]}
+
+    def test_committed_widget_for_the_final_topic_passes(self):
+        self.readback([{"start": 0, "end": 4, "topic": "#第一个"},
+                       {"start": 5, "end": 9, "topic": "#末话题"}])
+        self.publisher._confirm_copy(Mock(), self.caption, "", topics=["第一个", "末话题"])
+
+    def test_plain_text_final_topic_pauses_with_a_specific_reason(self):
+        self.readback([{"start": 0, "end": 4, "topic": "#第一个"}])
+        with self.assertRaises(PublicationPaused) as caught:
+            self.publisher._confirm_copy(Mock(), self.caption, "", topics=["第一个", "末话题"])
+        self.assertEqual(caught.exception.code, "topic_uncommitted")
+        self.assertIn("话题", caught.exception.message)
+
+    def test_widget_with_another_label_does_not_cover_the_final_topic(self):
+        self.readback([{"start": 0, "end": 9, "topic": "#第一个"}])
+        with self.assertRaises(PublicationPaused) as caught:
+            self.publisher._confirm_copy(Mock(), self.caption, "", topics=["第一个", "末话题"])
+        self.assertEqual(caught.exception.code, "topic_uncommitted")
+
+    def test_topic_followed_by_a_separator_is_still_required(self):
+        self.editor.evaluate.return_value = {"lines": [
+            {"text": "生成正文\u200b", "terminal_enter": True, "widgets": []},
+            {"text": "#末话题 \u200b", "terminal_enter": True, "widgets": []},
+        ]}
+        with self.assertRaises(PublicationPaused) as caught:
+            self.publisher._confirm_copy(Mock(), "生成正文\n#末话题", "", topics=["末话题"])
+        self.assertEqual(caught.exception.code, "topic_uncommitted")
+
+    def test_unstructured_readback_keeps_the_text_only_contract(self):
+        self.editor.evaluate.return_value = {"value": self.caption, "zone": True}
+        self.publisher._confirm_copy(Mock(), self.caption, "", topics=["第一个", "末话题"])
 
 
 if __name__ == "__main__":

@@ -45,7 +45,7 @@ python -m pip install --only-binary=:all: --index-url https://pypi.org/simple --
 准备官方 Inno Setup 的 `ISCC.exe`，再运行以下命令。当前开发环境使用官方 7.1.1 的便携模式位于 `output/tools/inno`；其下载、SHA256 与 Authenticode 发布者已在准备工具时核对。不要把该构建工具目录作为产品打包输入。
 
 ```powershell
-.\packaging\build.ps1
+.\packaging\build.ps1 -NativeRelease
 ```
 
 可显式指定 `-Python`、`-BuildDependencies`、`-Iscc`。`-SkipInstaller` 仅生成目录包，`-SkipTests` 跳过启动器、原生会话和原生入口回归，冻结程序的隔离 smoke 仍会运行。
@@ -70,7 +70,7 @@ python -m pip install --only-binary=:all: --index-url https://pypi.org/simple --
 
 `installer_fixture.py` 也接受原生正式版清单。测试会生成临时 Windows 安装标识、用户偏好和工作区，验证旧版覆盖升级、运行锁、重新安装旧程序和卸载流程。打包验收另外核对冻结程序中的原生入口和实际 Windows 图形运行时。
 
-从 0.3.1 起，产物分别放在 `output/dist/<版本>/XuzuoStudio` 和 `output/release/<版本>`，诊断程序放在 `output/diagnostics/<版本>`，构建缓存也按版本隔离。验收日志、DLL 来源及汇总记录放在 `output/verification/<版本>`。0.3.0 的既有目录和证据保留原位，便于核对旧版本与虚构旧库升级。
+从 0.3.1 起，产物分别放在 `output/dist/<版本>/XuzuoStudio` 和 `output/release/<版本>`，构建缓存也按版本隔离；旧版诊断程序的目录保留原位。验收日志、DLL 来源及汇总记录放在 `output/verification/<版本>`。0.3.0 的既有目录和证据保留原位，便于核对旧版本与虚构旧库升级。
 
 发行清单包含版本、文件列表、公开安装产物 SHA256 和未签名标记。构建会核对全部桌面模块、启动入口和业务模块与实际 EXE 内嵌代码。缓存中的代码不一致时，自动使用新的本轮工作目录重建，安装器编译完成后再次核对。发行汇总另检查旧版本产物哈希。
 
@@ -91,11 +91,11 @@ python -m pip install --only-binary=:all: --index-url https://pypi.org/simple --
 
 独立媒体诊断和完整源回归完成后，可运行 `verify_release.py --source-test-log <本轮完整源回归日志>`，汇总当前版本的嵌入源码、schema 5 迁移、显式多账号目标、分类、受控执行、媒体、SSL、依赖来源、许可证和旧产物保护证据。真实 ZIP 的重复验收可按本轮范围另行运行。系统安装器的覆盖升级与卸载继续按专用环境验收。
 
-构建流程先运行启动器和原生会话回归，再生成 PyInstaller onedir 目录包，检查资源白名单，然后用新的虚构工作空间验证无界面启动、静态资源、单实例复用和正常退出。原生窗口以离屏方式运行，验证事件循环能够消费重复启动的唤醒请求并正常退出，最后编译 Inno Setup 安装器。视觉与控件交互由原生窗口验收补充。
+构建流程先运行启动器和原生会话回归，再生成 PyInstaller onedir 目录包并检查资源白名单；原生桌面发布后以离屏方式运行完整窗口验收，最后编译 Inno Setup 安装器。视觉与控件交互由原生窗口验收补充。
 
 采集联动默认使用系统信任的 TLS 证书。若自建桥接使用私有 CA，请在运行环境设置 `XUZUO_COLLECTION_CA`，指向部署方提供的 PEM 证书文件；公开仓库和安装包不内置私有 CA。
 
-另在 `output/diagnostics` 单独构建通信组件检查程序，不进入发行包。它在冻结环境构造正常 SSL 默认上下文、默认代理处理器，并通过内存虚构响应检查实际联动传输及证书失败处理，全程不向外网发送请求。当前构建 Python 在 `ssl.py` 内依赖其自带的公开 CA 策略文件，`runtime_resources.py` 只收集该公开运行时资源；不复制私有证书、系统密钥或用户认证数据，也不降低证书校验。
+发行包内的 SSL 运行时（`_ssl.pyd`、`libssl-3-x64.dll`、`libcrypto-3-x64.dll`）由发行汇总核对；当前构建 Python 在 `ssl.py` 内依赖其自带的公开 CA 策略文件，`runtime_resources.py` 只收集该公开运行时资源，不复制私有证书、系统密钥或用户认证数据，也不降低证书校验。
 
 ## 更新与卸载
 

@@ -26,8 +26,40 @@
       <Setter Property="Margin" Value="26,12,26,4" />
     </Style>
     <Style Selector="Window.short-client StackPanel.page">
-      <Setter Property="Spacing" Value="10" />
+      <Setter Property="Spacing" Value="8" />
     </Style>
+    <Style Selector="Window.short-client Border.statTile">
+      <Setter Property="Padding" Value="10,8" />
+      <Setter Property="MinHeight" Value="0" />
+    </Style>
+    <Style Selector="Window.short-client TextBlock.statValue">
+      <Setter Property="FontSize" Value="23" />
+      <Setter Property="LineHeight" Value="26" />
+    </Style>
+    <Style Selector="Window.short-client Border.homeBanner">
+      <Setter Property="Padding" Value="10,7" />
+    </Style>
+    <Style Selector="Window.short-client Border.home-recent-entry">
+      <Setter Property="MinHeight" Value="28" />
+    </Style>
+    <Style Selector="Button.guideDock">
+      <Setter Property="Padding" Value="12,10" />
+      <Setter Property="CornerRadius" Value="14" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="{DynamicResource OutlineVariant}" />
+      <Setter Property="Background" Value="{DynamicResource SurfaceHigh}" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.guideDock:pointerover /template/ Border#PART_Root">
+      <Setter Property="Background" Value="{DynamicResource SurfaceHighest}" />
+    </Style>
+    <Style Selector="Button.guideDock.active /template/ Border#PART_Root">
+      <Setter Property="Background" Value="{DynamicResource PrimaryContainer}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Primary}" />
+    </Style>
+
     <Style Selector="Button.caption">
       <Setter Property="Width" Value="46" />
       <Setter Property="Height" Value="44" />
@@ -58,6 +90,7 @@
 
   <Window.Resources>
     <c:NavigationIconConverter x:Key="PageIcon" />
+    <c:IconResourceConverter x:Key="IconResource" />
 
     <DataTemplate x:Key="RecordRow" x:DataType="vm:CatalogRow">
       <Border Classes="dataRow">
@@ -154,7 +187,7 @@
     <Grid x:Name="ShellGrid" Grid.Row="1" ColumnDefinitions="208,*">
     <!-- ================= navigation rail ================= -->
     <Border x:Name="NavRail" Grid.Column="0" Classes="rail" Padding="12,16,12,14">
-      <Grid RowDefinitions="Auto,*,Auto" RowSpacing="14">
+      <Grid RowDefinitions="Auto,*,Auto,Auto" RowSpacing="12">
         <Border x:Name="WorkspaceChip" Classes="chip" HorizontalAlignment="Stretch" Padding="11,7"
                 Background="{DynamicResource SurfaceHigh}">
           <StackPanel Orientation="Horizontal" Spacing="8">
@@ -176,7 +209,22 @@
             </DataTemplate>
           </ListBox.ItemTemplate>
         </ListBox>
-        <StackPanel x:Name="AccountBlock" Grid.Row="2" Spacing="10" Margin="8,0,4,0">
+        <Button x:Name="GuideDock" Grid.Row="2" Classes="guideDock" Classes.active="{Binding IsGuiding}"
+                Command="{Binding StartGuideCommand}" AutomationProperties.Name="新手向导">
+          <StackPanel Spacing="7">
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Ellipse Width="7" Height="7" Fill="{DynamicResource Primary}" VerticalAlignment="Center" />
+                <TextBlock Text="新手向导" FontSize="12" FontWeight="600" />
+              </StackPanel>
+              <TextBlock Grid.Column="1" Text="{Binding GuideProgressText}" FontSize="10.5"
+                         Foreground="{DynamicResource OnSurfaceMuted}" VerticalAlignment="Center" />
+            </Grid>
+            <ProgressBar Height="4" Minimum="0" Maximum="{Binding GuideStepTotal}"
+                         Value="{Binding GuideCompletedCount, Mode=OneWay}" />
+          </StackPanel>
+        </Button>
+        <StackPanel x:Name="AccountBlock" Grid.Row="3" Spacing="10" Margin="8,0,4,0">
           <Border Classes="divider" />
           <StackPanel Orientation="Horizontal" Spacing="10">
             <Border Width="30" Height="30" CornerRadius="999" Background="{DynamicResource SecondaryContainer}">
@@ -221,59 +269,141 @@
 
       <Grid Grid.Row="1" Margin="0,16,0,0">
         <!-- ================= home ================= -->
-        <StackPanel IsVisible="{Binding IsHome}" Classes="page">
-          <Button Classes="tonal small" Content="核对上次投稿确认" IsVisible="{Binding HasPendingArrangement}"
-                  Command="{Binding ArrangeCommand}" IsEnabled="{Binding CanArrange}" HorizontalAlignment="Left" />
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-            <TextBlock Classes="title" Text="今天的投稿" VerticalAlignment="Center" />
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-              <Button Classes="text" Content="查看队列" Command="{Binding SeeProcessingPublicationsCommand}" />
-              <Button Classes="primary" Content="打开作品库" Command="{Binding NavigateCommand}" CommandParameter="works" />
-            </StackPanel>
-          </Grid>
-          <ItemsControl ItemsSource="{Binding Statistics}">
-            <ItemsControl.ItemsPanel>
-              <ItemsPanelTemplate>
-                <UniformGrid Columns="4" />
-              </ItemsPanelTemplate>
-            </ItemsControl.ItemsPanel>
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:Statistic">
-                <Border Classes="card" Margin="0,0,12,0">
-                  <StackPanel Spacing="8">
-                    <TextBlock Classes="label" Text="{Binding Label}" />
-                    <TextBlock Text="{Binding Value}" FontSize="34" FontWeight="500" />
-                  </StackPanel>
-                </Border>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-            <TextBlock Classes="title" Text="最近接收" VerticalAlignment="Center" />
-            <Button Grid.Column="1" Classes="tonal small" Content="查看已完成"
-                    Command="{Binding SeeRecentPublicationsCommand}" />
-          </Grid>
-          <Border Classes="cardLow" Padding="0">
-            <ItemsControl ItemsSource="{Binding RecentPublications}">
+        <Grid IsVisible="{Binding IsHome}" ColumnDefinitions="*,300" ColumnSpacing="16">
+          <StackPanel Classes="page">
+            <Button Classes="tonal small" Content="核对上次投稿确认" IsVisible="{Binding HasPendingArrangement}"
+                    Command="{Binding ArrangeCommand}" IsEnabled="{Binding CanArrange}" HorizontalAlignment="Left" />
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+              <TextBlock Classes="title" Text="今天的投稿" VerticalAlignment="Center" />
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                <Button Classes="text" Content="查看队列" Command="{Binding SeeProcessingPublicationsCommand}" />
+                <Button Classes="primary" Content="新建作品" Command="{Binding NewWorkCommand}" IsEnabled="{Binding !Changing}" />
+              </StackPanel>
+            </Grid>
+            <ItemsControl ItemsSource="{Binding Statistics}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <UniformGrid Columns="4" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
               <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:QueueRow">
-                  <Border Classes="dataRow home-recent-entry" Padding="16,0">
-                    <Grid ColumnDefinitions="2.5*,1*,1.5*,1.15*" ColumnSpacing="12">
-                      <TextBlock Text="{Binding Work}" FontWeight="500" TextTrimming="CharacterEllipsis"
-                                 VerticalAlignment="Center" ToolTip.Tip="{Binding Work}" />
-                      <TextBlock Grid.Column="1" Text="{Binding Account}" Classes="muted" TextTrimming="CharacterEllipsis"
-                                 VerticalAlignment="Center" />
-                      <TextBlock Grid.Column="2" Text="{Binding Status}" Classes="muted" TextTrimming="CharacterEllipsis"
-                                 VerticalAlignment="Center" />
-                      <TextBlock Grid.Column="3" Text="{Binding Received}" Classes="caption" TextTrimming="CharacterEllipsis"
-                                 VerticalAlignment="Center" />
-                    </Grid>
+                <DataTemplate x:DataType="vm:Statistic">
+                  <Border Classes="card statTile" Margin="0,0,12,0">
+                    <StackPanel Spacing="6">
+                      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                        <Border Classes="statIcon">
+                          <c:Icon Data="{Binding IconKey, Converter={StaticResource IconResource}}" Width="15" Height="15" />
+                        </Border>
+                        <Button Grid.Column="2" Classes="text statLink" Content="{Binding Link}"
+                                Command="{Binding Command}" CommandParameter="{Binding Parameter}"
+                                VerticalAlignment="Center" />
+                      </Grid>
+                      <TextBlock Classes="label" Text="{Binding Label}" />
+                      <TextBlock Classes="statValue" Text="{Binding Value}" />
+                    </StackPanel>
                   </Border>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
-          </Border>
-        </StackPanel>
+            <Border Classes="homeBanner" Classes.success="{Binding HomeBanner.Success}"
+                    Classes.warning="{Binding HomeBanner.Warning}" Classes.danger="{Binding HomeBanner.Danger}"
+                    Classes.primary="{Binding HomeBanner.Primary}" IsVisible="{Binding HasHomeBanner}">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                <Border Classes="bannerIcon">
+                  <c:Icon Data="{StaticResource Icon.info}" Width="15" Height="15" />
+                </Border>
+                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                  <TextBlock Classes="title" Text="{Binding HomeBanner.Title}" FontSize="14" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Classes="caption" Text="{Binding HomeBanner.Body}" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+                <Button Grid.Column="2" Classes="small" Content="{Binding HomeBanner.ActionLabel}"
+                        Command="{Binding HomeBanner.Action}" VerticalAlignment="Center" />
+              </Grid>
+            </Border>
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+              <TextBlock Classes="title" Text="{Binding HomeRecentCaption}" VerticalAlignment="Center"
+                         TextTrimming="CharacterEllipsis" />
+              <Button Grid.Column="1" Classes="tonal small" Content="查看已完成"
+                      Command="{Binding SeeRecentPublicationsCommand}" />
+            </Grid>
+            <Border Classes="cardLow" Padding="0">
+              <ItemsControl ItemsSource="{Binding RecentPublications}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:QueueRow">
+                    <Border Classes="dataRow home-recent-entry" Padding="16,0">
+                      <Grid ColumnDefinitions="2.5*,1*,1.5*,1.15*" ColumnSpacing="12">
+                        <TextBlock Text="{Binding Work}" FontWeight="500" TextTrimming="CharacterEllipsis"
+                                   VerticalAlignment="Center" ToolTip.Tip="{Binding Work}" />
+                        <TextBlock Grid.Column="1" Text="{Binding Account}" Classes="muted" TextTrimming="CharacterEllipsis"
+                                   VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="2" Text="{Binding Status}" Classes="muted" TextTrimming="CharacterEllipsis"
+                                   VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="3" Text="{Binding Received}" Classes="caption" TextTrimming="CharacterEllipsis"
+                                   VerticalAlignment="Center" />
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </Border>
+          </StackPanel>
+
+          <!-- workbench right rail: one-click actions and live health -->
+          <StackPanel Grid.Column="1" Spacing="12" IsVisible="{Binding !CompactLayout}">
+            <Border Classes="card" Padding="14">
+              <StackPanel Spacing="4">
+                <TextBlock Classes="railTitle" Text="快捷操作" Margin="7,0,0,2" />
+                <ItemsControl ItemsSource="{Binding HomeActions}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:HomeAction">
+                      <Button Classes="quickTile" Command="{Binding Command}">
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                          <Border Classes="quickIcon">
+                            <c:Icon Data="{Binding IconKey, Converter={StaticResource IconResource}}" Width="15" Height="15" />
+                          </Border>
+                          <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Label}" FontSize="12.5" FontWeight="500" />
+                            <TextBlock Text="{Binding Detail}" Classes="caption" TextTrimming="CharacterEllipsis" />
+                          </StackPanel>
+                        </Grid>
+                      </Button>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Border>
+            <Border Classes="card" Padding="14">
+              <StackPanel Spacing="3">
+                <TextBlock Classes="railTitle" Text="运行状态" Margin="0,0,0,3" />
+                <ItemsControl ItemsSource="{Binding HomeStatuses}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:HomeStatus">
+                      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" MinHeight="26">
+                        <Border Classes="statusDot" Classes.success="{Binding Success}"
+                                Classes.warning="{Binding Warning}" Classes.danger="{Binding Danger}" />
+                        <TextBlock Grid.Column="1" Text="{Binding Label}" FontSize="11.5" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="2" Classes="statusValue" Classes.success="{Binding Success}"
+                                   Classes.warning="{Binding Warning}" Classes.danger="{Binding Danger}"
+                                   Text="{Binding Value}" MaxWidth="150" />
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Border>
+            <Border Classes="card" Padding="14">
+              <StackPanel Spacing="5">
+                <StackPanel Orientation="Horizontal" Spacing="7">
+                  <c:Icon Data="{StaticResource Icon.shield}" Width="14" Height="14"
+                          Foreground="{DynamicResource OnSurfaceVariant}" VerticalAlignment="Center" />
+                  <TextBlock Classes="railTitle" Text="工作区" />
+                </StackPanel>
+                <TextBlock Classes="caption" TextWrapping="Wrap" LineHeight="17"
+                           Text="账号、素材与投稿记录只保存在本机，不会上传到三方，除非执行投稿。" />
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </Grid>
 
         <!-- ================= queue ================= -->
         <Grid IsVisible="{Binding IsQueue}" RowDefinitions="Auto,*,Auto" RowSpacing="12">
@@ -426,7 +556,7 @@
 
         <!-- ================= accounts ================= -->
         <Grid IsVisible="{Binding IsAccounts}">
-          <vm:AccountManagementView DataContext="{Binding AccountsPage}" />
+          <vm:AccountManagementView x:Name="AccountsPanel" DataContext="{Binding AccountsPage}" />
         </Grid>
 
         <!-- ================= settings ================= -->
@@ -448,7 +578,7 @@
               <TextBox PlaceholderText="搜索文案、话题、文件名或账号" Text="{Binding Search}" VerticalAlignment="Center" />
               <ComboBox Grid.Column="1" ItemsSource="{Binding SortOptions}" SelectedIndex="{Binding SortIndex}"
                         HorizontalAlignment="Stretch" VerticalAlignment="Center" />
-              <SplitButton Grid.Column="2" Content="导入文件／ZIP" Command="{Binding ImportCommand}" CommandParameter="files"
+              <SplitButton x:Name="ImportButton" Grid.Column="2" Content="导入文件／ZIP" Command="{Binding ImportCommand}" CommandParameter="files"
                            IsVisible="{Binding IsWorks}" IsEnabled="{Binding !Changing}" VerticalAlignment="Center">
                 <SplitButton.Flyout>
                   <MenuFlyout>
@@ -514,7 +644,7 @@
               <Border Classes="actionBar" Margin="0,-8,-8,0" Padding="12,9">
                 <Grid>
                 <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsWorks}">
-                  <Button Classes="primary" Content="{Binding ArrangeCaption}" Command="{Binding ArrangeCommand}"
+                  <Button x:Name="ArrangeButton" Classes="primary" Content="{Binding ArrangeCaption}" Command="{Binding ArrangeCommand}"
                           IsEnabled="{Binding CanArrange}" />
                   <Button Content="编辑作品" Command="{Binding EditWorkCommand}" IsEnabled="{Binding CanEditWork}" />
                   <Button Content="批量编辑" Command="{Binding BatchEditCommand}" IsEnabled="{Binding !Changing}" />
@@ -531,7 +661,7 @@
                   </Button>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsReceipts}">
-                  <Button Classes="primary" Content="查看记录" Command="{Binding OpenReceiptCommand}"
+                  <Button x:Name="ReceiptButton" Classes="primary" Content="查看记录" Command="{Binding OpenReceiptCommand}"
                           IsEnabled="{Binding CanExportCurrentReceipt}" />
                   <Button Content="导出本条" Command="{Binding ExportReceiptsCommand}" CommandParameter="current"
                           IsEnabled="{Binding CanExportCurrentReceipt}" />
@@ -591,49 +721,6 @@
           </Border>
         </Grid>
 
-        <!-- ================= guide ================= -->
-        <StackPanel IsVisible="{Binding IsGuide}" Classes="page">
-          <Border Classes="card">
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-              <StackPanel Spacing="4">
-                <TextBlock Classes="title" Text="核实账号" />
-                <TextBlock Classes="muted" Text="{Binding Guide.AccountAction}" TextWrapping="Wrap" />
-              </StackPanel>
-              <Button Grid.Column="1" Content="账号管理" Command="{Binding NavigateCommand}" CommandParameter="accounts"
-                      VerticalAlignment="Center" />
-            </Grid>
-          </Border>
-          <Border Classes="card">
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-              <StackPanel Spacing="4">
-                <TextBlock Classes="title" Text="整理素材" />
-                <TextBlock Classes="muted" Text="{Binding Guide.LibraryAction}" TextWrapping="Wrap" />
-              </StackPanel>
-              <Button Grid.Column="1" Content="导入素材" Command="{Binding ImportFromGuideCommand}" VerticalAlignment="Center" />
-            </Grid>
-          </Border>
-          <Border Classes="card">
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-              <StackPanel Spacing="4">
-                <TextBlock Classes="title" Text="安排投稿" />
-                <TextBlock Classes="muted" Text="{Binding Guide.QueueAction}" TextWrapping="Wrap" />
-              </StackPanel>
-              <Button Grid.Column="1" Content="{Binding Guide.QueueButton, FallbackValue=打开作品库}"
-                      Command="{Binding OpenGuidePublicationCommand}" IsEnabled="{Binding CanOpenGuidePublication}"
-                      VerticalAlignment="Center" />
-            </Grid>
-          </Border>
-          <Border Classes="card">
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-              <StackPanel Spacing="4">
-                <TextBlock Classes="title" Text="查看投稿结果" />
-                <TextBlock Classes="muted" Text="{Binding Guide.ReceiptAction}" TextWrapping="Wrap" />
-              </StackPanel>
-              <Button Grid.Column="1" Content="发布记录" Command="{Binding NavigateCommand}" CommandParameter="receipts"
-                      VerticalAlignment="Center" />
-            </Grid>
-          </Border>
-        </StackPanel>
       </Grid>
 
       <StackPanel Grid.Row="2" Spacing="2" Margin="0,10,0,0">
@@ -643,5 +730,39 @@
       </StackPanel>
     </Grid>
   </Grid>
+
+    <!-- ================= guided tour ================= -->
+    <Canvas x:Name="GuideLayer" Grid.RowSpan="2" IsVisible="{Binding IsGuiding}">
+      <Rectangle x:Name="GuideDimTop" Fill="{DynamicResource Scrim}" IsHitTestVisible="False" />
+      <Rectangle x:Name="GuideDimBottom" Fill="{DynamicResource Scrim}" IsHitTestVisible="False" />
+      <Rectangle x:Name="GuideDimLeft" Fill="{DynamicResource Scrim}" IsHitTestVisible="False" />
+      <Rectangle x:Name="GuideDimRight" Fill="{DynamicResource Scrim}" IsHitTestVisible="False" />
+      <Border x:Name="GuideRing" BorderThickness="2" BorderBrush="{DynamicResource Primary}" CornerRadius="12"
+              Background="Transparent" IsHitTestVisible="False" />
+      <Border x:Name="GuideCallout" Width="332" Background="{DynamicResource SurfaceLowest}"
+              BorderBrush="{DynamicResource OutlineVariant}" BorderThickness="1" CornerRadius="16"
+              Padding="16" BoxShadow="0 12 30 0 #40000000">
+        <StackPanel Spacing="9">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+            <TextBlock Classes="caption" Text="{Binding GuideStepPosition}" VerticalAlignment="Center" />
+            <Border Grid.Column="1" Classes="chip" Classes.success="{Binding SelectedGuideStep.Complete}">
+              <TextBlock Text="{Binding SelectedGuideStep.Status}" />
+            </Border>
+          </Grid>
+          <TextBlock Classes="title" Text="{Binding SelectedGuideStep.Title}" TextWrapping="Wrap" />
+          <TextBlock Classes="muted" Text="{Binding SelectedGuideStep.Body}" TextWrapping="Wrap" />
+          <Border Background="{DynamicResource PrimaryContainer}" CornerRadius="10" Padding="10,7">
+            <TextBlock Text="{Binding SelectedGuideStep.Action}" TextWrapping="Wrap" FontSize="12.5"
+                       Foreground="{DynamicResource OnPrimaryContainer}" />
+          </Border>
+          <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
+            <Button Classes="text small" Content="退出引导" Command="{Binding StopGuideCommand}" />
+            <Button Grid.Column="2" Content="上一步" Command="{Binding GuidePreviousCommand}" />
+            <Button Grid.Column="3" Classes="primary" Content="{Binding GuideNextCaption}"
+                    Command="{Binding GuideNextCommand}" />
+          </Grid>
+        </StackPanel>
+      </Border>
+    </Canvas>
   </Grid>
 </Window>

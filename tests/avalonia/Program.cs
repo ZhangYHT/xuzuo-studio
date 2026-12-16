@@ -28,6 +28,9 @@ if (args is ["--folder-import-smoke"])
     return 0;
 }
 
+if (args is ["--import-review-checks"])
+    return ImportGroupingChecks.RunReviewChecks();
+
 if (args is ["--release-update-smoke"])
 {
     await ReleaseUpdateChecks.VerifyAsync();
@@ -82,6 +85,9 @@ Dispatcher.UIThread.Post(async () =>
         Require(viewModel.Connection == "本机已连接" && viewModel.Message.Length == 0, viewModel.Message);
         Require(viewModel.Statistics.Length == 4 && viewModel.Statistics.Any(s => s.Label == "处理中" && s.Value == "2"),
                 "Overview must show counts from the fixture backend.");
+        Require(viewModel.HomeActions.Length == 4 && viewModel.HomeStatuses.Length == 4 && viewModel.HomeBanner.Title.Length > 0 &&
+                viewModel.HomeStatuses.Any(status => status.Label == "客户端" && status.Value.StartsWith("v")),
+                "The workbench cockpit must fill its actions, health rows and attention banner from real responses.");
         Require(VisibleText(window).Contains("今日已接收"), "Overview summary must appear in the visible control tree.");
         if (args.Length >= 2)
         {
@@ -366,14 +372,26 @@ Dispatcher.UIThread.Post(async () =>
         viewModel.ShowReceiptDetails = details => ReceiptLinkChecks.VerifyAsync(window, details, endpoint, receiptRow.Id!);
         await viewModel.OpenReceiptCommand.ExecuteAsync(null);
         Require(viewModel.ActionMessage.Length == 0, "Receipt link workflow failed: " + viewModel.ActionMessage);
-        await OpenPageAsync("guide");
-        var guideText = VisibleText(window);
+        viewModel.StartGuideCommand.Execute(null);
+        await viewModel.NavigationLoad;
+        Dispatcher.UIThread.RunJobs();
+        Require(viewModel.IsGuiding && viewModel.GuideSteps.Length == viewModel.GuideStepTotal &&
+                viewModel.GuideCompletedCount == 3 &&
+                viewModel.SelectedGuideStep is { Number: 1 } &&
+                viewModel.GuideStepPosition == $"第 1 / {viewModel.GuideStepTotal} 步",
+            "The tour must resume on the first unfinished step of the saved workspace.");
+        Require(viewModel.SelectedPage.Id == "accounts" &&
+                VisibleText(window).Contains("退出引导") &&
+                VisibleText(window).Contains("已有启用账号。打开账号管理，核验抖音号与登录状态。"),
+            "The tour must open the account screen and explain the outstanding account step.");
+        Require(viewModel.GuideSteps[0].Body == "已有启用账号。打开账号管理，核验抖音号与登录状态。" &&
+                viewModel.GuideSteps[3].Body == "已有平台接收记录。可预览原图、截图并打包导出。",
+            "Guide advice must reflect the saved accounts and received records.");
+        viewModel.StopGuideCommand.Execute(null);
+        Dispatcher.UIThread.RunJobs();
         using var guideClient = new WorkspaceClient(endpoint);
         var health = await guideClient.GetAsync<ServiceHealth>("/api/health");
-        Require(window.Title == $"序作 · 投稿工作台 {health.Version}" &&
-            guideText.Contains("已有启用账号。打开账号管理，核验抖音号与登录状态。") &&
-            guideText.Contains("已有平台接收记录。可预览原图、截图并打包导出。"),
-            "Guide must resume from saved workspace progress and show the upgraded release.");
+        Require(window.Title == $"序作 · 投稿工作台 {health.Version}", "Guide must show the upgraded release title.");
         await CompactWindowChecks.VerifyAsync(window, viewModel);
         await TaskDialogLayoutChecks.VerifyAsync(window, endpoint);
         Console.WriteLine("Short client fits workbench, navigation and newcomer actions at simulated 125% work-area dimensions.");

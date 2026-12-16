@@ -27,9 +27,14 @@ internal static class FreshWorkspaceSmoke
                 await shell.LoadAsync();
                 Require(shell.IsHome && shell.Statistics.Length > 0 && shell.Statistics.All(item => item.Value == "0"),
                     "The actual first window must be a fresh empty workspace.");
-                await OpenAsync("guide");
-                Require(shell.Guide is { ActiveAccount: false, Works: false, ChromeInstalled: false } &&
-                        VisibleChromeHint(window), "The first-use guide must explain the missing Chrome prerequisite.");
+                shell.StartGuideCommand.Execute(null);
+                await shell.NavigationLoad;
+                Dispatcher.UIThread.RunJobs();
+                Require(shell.IsGuiding && shell.SelectedPage.Id == "accounts" &&
+                        shell.Guide is { ActiveAccount: false, Works: false, ChromeInstalled: false } &&
+                        VisibleChromeHint(window), "The first-use tour must explain the missing Chrome prerequisite.");
+                shell.StopGuideCommand.Execute(null);
+                Dispatcher.UIThread.RunJobs();
                 await OpenAsync("accounts");
                 var catalog = shell.AccountsPage!;
                 Require(catalog.Rows.Length == 0 && catalog.PendingLogin is null && !catalog.CanAdd && VisibleChromeHint(window),

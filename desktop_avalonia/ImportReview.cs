@@ -20,13 +20,48 @@ internal sealed partial class ImportReviewRow(ImportGroup group, ImportDirectory
     public ImportGroup Group { get; private set; } = group;
     public ImportDirectory? Directory { get; private set; } = directory;
     public string Name => Group.OriginalName;
+    public string Title => Group.Title;
     public string Folder => Group.CategoryPath.Length > 0 ? string.Join(" / ", Group.CategoryPath) : "未分类";
+    public string Tags => Group.Tags.Length == 0 ? "无话题" : string.Join(" ", Group.Tags.Select(TagLabel));
     public string Copy => Group.Body;
+    public string KindLabel => Group.Kind switch { "image" => "图文", "video" => "视频", _ => Group.Kind };
     public string DragHint => newWork ? "拖动调整图片顺序。" : "拖到左侧文件夹移动稿件，或拖到同组图片之间调整顺序。";
     public bool ShowGrip => IsIncluded && (!newWork || Group.Kind == "image");
     [ObservableProperty] private bool isIncluded = true;
+    [ObservableProperty] private bool isEditing;
+    [ObservableProperty] private string editTitle = "";
 
     partial void OnIsIncludedChanged(bool value) => OnPropertyChanged(nameof(ShowGrip));
+
+    internal void BeginEdit()
+    {
+        if (IsEditing)
+            return;
+        EditTitle = Group.Title;
+        IsEditing = true;
+    }
+
+    internal void CommitEdit()
+    {
+        if (!IsEditing)
+            return;
+        IsEditing = false;
+        string title = EditTitle.Trim();
+        if (title.Length == 0 || title == Group.Title)
+            return;
+        Group = Group with { Title = title };
+        OnPropertyChanged(nameof(Title));
+    }
+
+    internal void CancelEdit()
+    {
+        if (!IsEditing)
+            return;
+        IsEditing = false;
+        EditTitle = Group.Title;
+    }
+
+    private static string TagLabel(string tag) => tag.StartsWith('#') ? tag : "#" + tag;
 
     internal void MoveTo(string[] path)
     {

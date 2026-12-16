@@ -86,7 +86,7 @@ def compare_source(executable):
     required = ("workbench.douyin_identity", "workbench.organization", "workbench.execution_monitor",
                 "workbench.media", "workbench.publication_queue")
     assert all(matched.get(name) for name in required), matched
-    forbidden = {"tests", "output", "data", "profiles", "tkinter", "_tkinter", "network_smoke", "media_smoke",
+    forbidden = {"tests", "output", "data", "profiles", "tkinter", "_tkinter", "media_smoke",
                  "crud_smoke", "identity_smoke", "import_smoke", "explorer_smoke", "execution_smoke"}
     assert not any(name.split(".")[0] in forbidden for name in archive.toc)
     return matched
@@ -111,10 +111,8 @@ def verify(source_test_log, build_log_path=None):
     driver_web = [name for name in files if Path(name).suffix.lower() in {".html", ".js", ".css"}]
     assert all(name.startswith("_internal/playwright/driver/") for name in driver_web)
     matched = compare_source(bundle / f"{APP_ID}.exe")
-    ssl_root = output / "diagnostics" / VERSION / "XuzuoNetworkSmoke" / "_internal"
-    ssl_shared = {name: digest(internal / name) == digest(ssl_root / name)
-                  for name in ("_ssl.pyd", "libssl-3-x64.dll", "libcrypto-3-x64.dll")}
-    assert all(ssl_shared.values())
+    for name in ("_ssl.pyd", "libssl-3-x64.dll", "libcrypto-3-x64.dll"):
+        assert (internal / name).is_file(), f"The native release is missing its SSL runtime: {name}"
     provenance_path = verification / "native-binary-sources.json"
     provenance = json.loads(provenance_path.read_text(encoding="utf-8"))
     allowed = [Path(item).resolve() for item in provenance["approved_roots"]]

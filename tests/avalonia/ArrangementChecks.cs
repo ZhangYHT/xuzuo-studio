@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -59,9 +60,82 @@ internal static class ArrangementChecks
                 requests.All(request => request.OperationId == large.OperationId && request.ExpectedTargets == 501 && request.Start) &&
                 requests.Select(request => request.IdempotencyKey).SequenceEqual(large.Requests().Select(request => request.IdempotencyKey)),
             "Chunking must preserve one confirmation scope and stable retry keys.");
+        VerifyTargetJson();
+        await VerifyRenamingAsync(owner);
         await VerifyReconciliationAsync(owner);
         await VerifyReceivedConfirmationAsync(owner);
         QueueFilterChecks.Verify();
+    }
+
+    private static void VerifyTargetJson()
+    {
+        var json = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
+        Require(JsonSerializer.Serialize(new PublicationTarget("work", "account", 3), json) ==
+            "{\"work_id\":\"work\",\"account_id\":\"account\",\"expected_revision\":3}",
+            "An unchanged target must not carry an overrides field.");
+        var changed = JsonSerializer.Serialize(new PublicationTarget("work", "account", 3,
+            new PublicationOverrides("renamed", ["a", "b"])), json);
+        Require(changed == "{\"work_id\":\"work\",\"account_id\":\"account\",\"expected_revision\":3," +
+            "\"overrides\":{\"title\":\"renamed\",\"tags\":[\"a\",\"b\"]}}",
+            "Only changed title/tags must be carried as snake_case overrides: " + changed);
+        var pending = JsonSerializer.Deserialize<PublicationTarget>(
+            "{\"work_id\":\"work\",\"account_id\":\"account\",\"expected_revision\":2,\"overrides\":{\"tags\":[\"a\"]}}", json);
+        Require(pending?.Overrides is { Title: null, Tags: ["a"] },
+            "A recovered confirmation must read the persisted overrides back.");
+    }
+
+    private static async Task VerifyRenamingAsync(Window owner)
+    {
+        var work = new PublicationWorkOption("work-rename", "原作品名称", 4, "立即发布", ["甲", "乙"]);
+        var other = new PublicationWorkOption("work-other", "另一作品", 5, "立即发布", ["丙"]);
+        var model = new PublicationArrangementViewModel([work, other],
+            [new PublicationAccountOption("account", "隔离账号")]);
+        var dialog = new PublishWindow(model);
+        var completion = dialog.ShowDialog<PublicationArrangement?>(owner);
+        Dispatcher.UIThread.RunJobs();
+
+        try
+        {
+            Require(!model.HasManyTagsWarning, "Five or fewer tags must not show the plain-text warning.");
+            model.Activate(work, PublicationCell.Title);
+            Require(ReferenceEquals(model.SelectedRow?.Work, work) && !work.IsEditing &&
+                    model.Rows.All(row => row.Choices.All(choice => !choice.IsChecked)),
+                "The first click must select the row without editing or checking a target.");
+            model.Activate(work, PublicationCell.Title);
+            Require(work is { IsEditingTitle: true, IsEditingTags: false }, "The second click must open the title editor.");
+            work.TitleDraft = "  本次改名  ";
+            model.CommitEdit();
+            Require(work.Title == "本次改名" && work.OriginalTitle == "原作品名称" && work.Overrides?.Title == "本次改名",
+                "Committing must change only the publication copy, never the original name.");
+
+            model.Activate(work, PublicationCell.Title);
+            work.TitleDraft = "不应保存";
+            model.CancelEdit();
+            Require(work.Title == "本次改名" && !work.IsEditing, "Cancelling must discard the draft.");
+
+            model.Activate(work, PublicationCell.Tags);
+            Require(work.IsEditingTags, "The second click on the selected tags cell must open its editor.");
+            work.TagsDraft = "#甲, 乙 丙，丁 戊 己,甲";
+            model.CommitEdit();
+            Require(work.Tags.SequenceEqual(["甲", "乙", "丙", "丁", "戊", "己"]),
+                "Tags must be split on spaces, commas and hashes and deduplicated in order.");
+            Require(model.HasManyTagsWarning && work.HasPlainTags &&
+                    work.PlainTagsLabel.Contains("己") && work.PlainTagsLabel.Contains("纯文本"),
+                "More than five tags must keep all of them, mark the extras as plain text and show the warning.");
+
+            model.Rows[0].Choices[0].IsChecked = true;
+            model.ConfirmCommand.Execute(null);
+            var arrangement = await completion;
+            Require(arrangement is not null && arrangement.Targets.Single() is
+                { WorkId: "work-rename", AccountId: "account", ExpectedRevision: 4,
+                  Overrides: { Title: "本次改名", Tags: ["甲", "乙", "丙", "丁", "戊", "己"] } },
+                "Confirmation must carry the edited title and every tag as one-time overrides.");
+        }
+        finally
+        {
+            if (!completion.IsCompleted)
+                dialog.Close();
+        }
     }
 
     private static async Task VerifyReconciliationAsync(Window owner)

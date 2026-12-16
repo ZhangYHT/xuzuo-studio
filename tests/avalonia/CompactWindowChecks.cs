@@ -30,12 +30,24 @@ internal static class CompactWindowChecks
             var receipt = model.RecentPublications.First();
             model.RecentPublications = Enumerable.Repeat(receipt, 5).ToArray();
             Dispatcher.UIThread.RunJobs();
-            CheckButtons("刷新", "查看队列", "打开作品库", "查看已完成");
+            CheckButtons("刷新", "查看队列", "新建作品", "查看已完成");
             var recent = window.GetVisualDescendants().OfType<Border>().Where(control =>
                 control.IsEffectivelyVisible && control.Classes.Contains("home-recent-entry")).ToArray();
             Require(recent.Length == 5, "The active workbench must render all five recent entries.");
             foreach (var entry in recent)
                 CheckClientBounds(entry, "最近接收");
+
+            var tiles = window.GetVisualDescendants().OfType<Border>()
+                .Where(control => control.IsEffectivelyVisible && control.Classes.Contains("statTile")).ToArray();
+            Require(tiles.Length == 4, "The workbench must keep four live metric tiles in a short client.");
+            foreach (var tile in tiles)
+                CheckClientBounds(tile, "统计卡");
+            var banner = window.GetVisualDescendants().OfType<Border>()
+                .Single(control => control.IsEffectivelyVisible && control.Classes.Contains("homeBanner"));
+            CheckClientBounds(banner, "状态横幅");
+            Require(window.GetVisualDescendants().OfType<Border>()
+                    .Where(control => control.Classes.Contains("quickIcon")).All(control => !control.IsEffectivelyVisible),
+                "The right rail must fold away instead of squeezing the main column in a short client.");
 
             var navigation = window.GetVisualDescendants().OfType<ListBox>().Single(control => control.Classes.Contains("nav"));
             var entries = navigation.GetVisualDescendants().OfType<ListBoxItem>().Where(control => control.IsEffectivelyVisible).ToArray();
@@ -112,8 +124,18 @@ internal static class CompactWindowChecks
             CheckButtons("保存保留设置");
             LogPageBounds();
 
-            await OpenPageAsync("guide");
-            CheckButtons("账号管理", "导入素材", model.Guide!.QueueButton, "发布记录");
+            await OpenPageAsync("works");
+            model.StartGuideCommand.Execute(null);
+            await model.NavigationLoad;
+            Dispatcher.UIThread.RunJobs();
+            Require(model.IsGuiding, "Starting the tour must show its overlay.");
+            CheckButtons("退出引导", "上一步", "下一步");
+            var callout = window.GetVisualDescendants().OfType<Border>()
+                .Single(control => control.Name == "GuideCallout" && control.IsEffectivelyVisible);
+            CheckClientBounds(callout, "引导气泡");
+            model.StopGuideCommand.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+            Require(!model.IsGuiding, "Leaving the tour must hide its overlay.");
             LogPageBounds();
         }
         finally

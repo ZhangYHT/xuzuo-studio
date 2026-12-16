@@ -18,6 +18,7 @@ internal static class FolderDestinationWindow
             Title = "移动作品", Width = 490, Height = 430, MinHeight = 300,
             WindowStartupLocation = WindowStartupLocation.CenterOwner
         };
+        dialog.Classes.Add("dialog");
         var list = new ListBox { ItemsSource = folders, SelectedIndex = 0 };
         var confirm = new Button { Content = "移动到此目录" };
         confirm.Classes.Add("primary");

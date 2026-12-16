@@ -1,7 +1,5 @@
 namespace Xuzuo.Desktop;
 
-internal enum OnboardingDestination { Works, Processing, Completed, Receipts }
-
 internal sealed record OnboardingProgress(bool ActiveAccount, bool VerifiedAccount, bool Works, bool Received,
     bool OutstandingQueue, bool CompletedQueue, bool? ChromeInstalled = null)
 {
@@ -11,23 +9,16 @@ internal sealed record OnboardingProgress(bool ActiveAccount, bool VerifiedAccou
         : "添加账号并扫码登录，确认抖音号后继续。";
     public string LibraryAction => Works ? "作品库已有素材。可在原目录继续整理或导入。"
         : "选择图文、视频或 ZIP，在预览中核对目录、正文和话题。";
-    public OnboardingDestination PublicationDestination => OutstandingQueue ? OnboardingDestination.Processing
-        : Received ? OnboardingDestination.Receipts
-        : CompletedQueue ? OnboardingDestination.Completed : OnboardingDestination.Works;
-    public string QueueAction => PublicationDestination switch
-    {
-        OnboardingDestination.Processing => "到发布队列查看尚待处理的投稿。",
-        OnboardingDestination.Receipts => "到发布记录查看已接收的稿件。",
-        OnboardingDestination.Completed => "到发布队列查看平台已接收的投稿。",
-        _ => "在作品库勾选稿件和发布账号。确认后会打开本批队列。"
-    };
-    public string QueueButton => PublicationDestination switch
-    {
-        OnboardingDestination.Processing => "查看待处理投稿",
-        OnboardingDestination.Receipts => "查看已接收记录",
-        OnboardingDestination.Completed => "查看已完成投稿",
-        _ => "打开作品库"
-    };
+    public string QueueAction => OutstandingQueue || CompletedQueue
+        ? "到发布队列查看已经安排好的投稿，处理中与已完成分开展示。"
+        : Received ? "到发布记录查看已接收的稿件。"
+        : "在作品库勾选作品和发布账号，再点「发布作品」。";
     public string ReceiptAction => Received ? "已有平台接收记录。可预览原图、截图并打包导出。"
         : "平台接收后，可在发布记录中查看并导出。";
+}
+
+internal sealed record GuideStep(int Number, string Title, string Body, string Action, bool Complete, string Page,
+    string Target)
+{
+    public string Status => Complete ? "已完成" : "待完成";
 }

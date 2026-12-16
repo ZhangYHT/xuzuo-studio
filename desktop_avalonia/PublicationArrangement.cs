@@ -1,9 +1,195 @@
+using System.ComponentModel;
+using System.Text.Json.Serialization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
 namespace Xuzuo.Desktop;
 
-internal sealed record PublicationWorkOption(string Id, string Label, int Revision, string ScheduleLabel = "沿用作品安排");
+internal enum PublicationCell { Title, Tags }
+
+internal sealed record PublicationOverrides(
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Title = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? Tags = null);
+
+/// <summary>The title and topics of one work inside the arrangement window.</summary>
+/// <remarks>
+/// Renaming here only changes this publication's snapshot: <see cref="OriginalTitle"/> and
+/// <see cref="OriginalTags"/> keep the saved work untouched, and <see cref="Overrides"/> carries
+/// only the fields the user changed.
+/// </remarks>
+internal sealed class PublicationWorkOption : ObservableObject
+{
+    internal const int TopicLimit = 5;
+    private static readonly char[] TagSeparators = [' ', '\t', '\r', '\n', ',', '，', ';', '；', '#', '＃'];
+    private readonly string[] originalTags;
+    private string title;
+    private string[] tags;
+    private string titleDraft;
+    private string tagsDraft;
+    private bool isEditingTitle;
+    private bool isEditingTags;
+
+    public string Id { get; }
+    public int Revision { get; }
+    public string ScheduleLabel { get; }
+    public string OriginalTitle { get; }
+    public string[] OriginalTags => originalTags;
+
+    internal PublicationWorkOption(string id, string label, int revision, string scheduleLabel = "沿用作品安排",
+        string[]? tags = null)
+    {
+        Id = id;
+        Revision = revision;
+        ScheduleLabel = scheduleLabel;
+        title = label;
+        OriginalTitle = label;
+        this.tags = NormalizeTags(tags ?? []);
+        originalTags = this.tags;
+        titleDraft = title;
+        tagsDraft = TagsLabel;
+    }
+
+    public string Label => Title;
+
+    public string Title
+    {
+        get => title;
+        private set
+        {
+            if (!SetProperty(ref title, value))
+                return;
+            OnPropertyChanged(nameof(Label));
+            OnPropertyChanged(nameof(Overrides));
+        }
+    }
+
+    public string[] Tags => tags;
+
+    public string TagsLabel => string.Join(" ", tags.Select(TagLabel));
+    public string TopicTagsLabel => string.Join(" ", tags.Take(TopicLimit).Select(TagLabel));
+    public string PlainTagsLabel => tags.Length <= TopicLimit ? ""
+        : string.Join(" ", tags.Skip(TopicLimit).Select(TagLabel)) + "（纯文本）";
+    public bool HasTags => tags.Length > 0;
+    public bool HasPlainTags => tags.Length > TopicLimit;
+    public bool HasManyTags => tags.Length > TopicLimit;
+
+    public PublicationOverrides? Overrides
+    {
+        get
+        {
+            string? changedTitle = string.Equals(Title, OriginalTitle, StringComparison.Ordinal) ? null : Title;
+            string[]? changedTags = tags.SequenceEqual(originalTags, StringComparer.Ordinal) ? null : tags.ToArray();
+            return changedTitle is null && changedTags is null ? null : new PublicationOverrides(changedTitle, changedTags);
+        }
+    }
+
+    public bool IsEditingTitle
+    {
+        get => isEditingTitle;
+        private set
+        {
+            if (SetProperty(ref isEditingTitle, value))
+                OnPropertyChanged(nameof(IsEditing));
+        }
+    }
+
+    public bool IsEditingTags
+    {
+        get => isEditingTags;
+        private set
+        {
+            if (SetProperty(ref isEditingTags, value))
+                OnPropertyChanged(nameof(IsEditing));
+        }
+    }
+
+    public bool IsEditing => isEditingTitle || isEditingTags;
+    public string TitleDraft { get => titleDraft; set => SetProperty(ref titleDraft, value); }
+    public string TagsDraft { get => tagsDraft; set => SetProperty(ref tagsDraft, value); }
+
+    internal void BeginTitleEdit()
+    {
+        IsEditingTags = false;
+        TitleDraft = Title;
+        IsEditingTitle = true;
+    }
+
+    internal void BeginTagsEdit()
+    {
+        IsEditingTitle = false;
+        TagsDraft = TagsLabel;
+        IsEditingTags = true;
+    }
+
+    internal void CommitEdit()
+    {
+        if (IsEditingTitle)
+            CommitTitle();
+        else if (IsEditingTags)
+            CommitTags();
+    }
+
+    internal void CancelEdit()
+    {
+        if (IsEditingTitle)
+        {
+            TitleDraft = Title;
+            IsEditingTitle = false;
+        }
+        if (IsEditingTags)
+        {
+            TagsDraft = TagsLabel;
+            IsEditingTags = false;
+        }
+    }
+
+    private void CommitTitle()
+    {
+        IsEditingTitle = false;
+        string value = TitleDraft.Trim();
+        if (value.Length > 0)
+            Title = value;
+        TitleDraft = Title;
+    }
+
+    private void CommitTags()
+    {
+        IsEditingTags = false;
+        SetTags(ParseTags(TagsDraft));
+        TagsDraft = TagsLabel;
+    }
+
+    private void SetTags(string[] value)
+    {
+        if (tags.AsSpan().SequenceEqual(value))
+            return;
+        tags = value;
+        OnPropertyChanged(nameof(Tags));
+        OnPropertyChanged(nameof(TagsLabel));
+        OnPropertyChanged(nameof(TopicTagsLabel));
+        OnPropertyChanged(nameof(PlainTagsLabel));
+        OnPropertyChanged(nameof(HasTags));
+        OnPropertyChanged(nameof(HasPlainTags));
+        OnPropertyChanged(nameof(HasManyTags));
+        OnPropertyChanged(nameof(Overrides));
+    }
+
+    internal static string[] ParseTags(string text) =>
+        text.Split(TagSeparators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(value => value.TrimStart('#', '＃').Trim())
+            .Where(value => value.Length > 0)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+
+    private static string[] NormalizeTags(IEnumerable<string> values) =>
+        values.Select(value => value.Trim().TrimStart('#', '＃').Trim())
+            .Where(value => value.Length > 0)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+
+    private static string TagLabel(string tag) => "#" + tag;
+}
+
 internal sealed record PublicationAccountOption(string Id, string Label);
 internal sealed record PublicationPairRestriction(string WorkId, string AccountId, string TaskId, string Status, bool CanViewQueue)
 {
@@ -14,7 +200,8 @@ internal sealed record PublicationPairRestriction(string WorkId, string AccountI
         _ => "已有计划"
     };
 }
-internal sealed record PublicationTarget(string WorkId, string AccountId, int ExpectedRevision);
+internal sealed record PublicationTarget(string WorkId, string AccountId, int ExpectedRevision,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PublicationOverrides? Overrides = null);
 internal sealed record PublicationArrangementRequest(
     string OperationId, int ExpectedTargets, int ChunkOffset, string IdempotencyKey, bool Start, PublicationTarget[] Targets);
 
@@ -104,11 +291,14 @@ internal sealed partial class PublicationArrangementViewModel : ObservableObject
     private readonly PublicationAccountOption[] accounts;
     private readonly Dictionary<(string WorkId, string AccountId), PublicationPairRestriction> restrictions;
     private readonly HashSet<(string WorkId, string AccountId)> selected = [];
+    private PublicationWorkOption? editingWork;
     private int accountPage;
     private bool finished;
 
     [ObservableProperty] private PublicationWorkRow[] rows = [];
     [ObservableProperty] private PublicationAccountColumn[] columns = [];
+    [ObservableProperty] private PublicationWorkRow? selectedRow;
+    [ObservableProperty] private bool hasManyTagsWarning;
 
     public event Action<PublicationArrangement?>? Close;
     public PublicationPairRestriction? RequestedExistingPlan { get; private set; }
@@ -120,6 +310,7 @@ internal sealed partial class PublicationArrangementViewModel : ObservableObject
     public bool HasPrevious => accountPage > 0;
     public bool HasNext => (accountPage + 1) * ColumnsPerPage < accounts.Length;
     public string PageLabel => $"{accountPage + 1} / {Math.Max(1, (accounts.Length + ColumnsPerPage - 1) / ColumnsPerPage)}";
+    public string ManyTagsWarning => "这些稿件的标签数量大于五个，请重新处理。多出的标签将以纯文本形式输入。";
 
     internal PublicationArrangementViewModel(IEnumerable<PublicationWorkOption> works, IEnumerable<PublicationAccountOption> accounts,
         PublicationPairRestriction[]? restrictions = null, bool restrictionsUnavailable = false)
@@ -128,11 +319,15 @@ internal sealed partial class PublicationArrangementViewModel : ObservableObject
         this.accounts = accounts.DistinctBy(account => account.Id).ToArray();
         this.restrictions = (restrictions ?? []).ToDictionary(item => (item.WorkId, item.AccountId));
         RestrictionsUnavailable = restrictionsUnavailable;
+        foreach (var work in this.works)
+            work.PropertyChanged += WorkChanged;
         ShowPage();
+        UpdateManyTagsWarning();
     }
 
     private void ShowPage()
     {
+        CommitEdit();
         var page = accounts.Skip(accountPage * ColumnsPerPage).Take(ColumnsPerPage).ToArray();
         var pageRows = works.Select(work => new PublicationWorkRow(work, page.Select(account => new PublicationChoice(
             $"{work.Label} · {account.Label}", selected.Contains((work.Id, account.Id)), restrictions.GetValueOrDefault((work.Id, account.Id)),
@@ -144,6 +339,64 @@ internal sealed partial class PublicationArrangementViewModel : ObservableObject
         OnPropertyChanged(nameof(HasPrevious));
         OnPropertyChanged(nameof(HasNext));
         OnPropertyChanged(nameof(PageLabel));
+    }
+
+    private void WorkChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName == nameof(PublicationWorkOption.HasManyTags))
+            UpdateManyTagsWarning();
+    }
+
+    private void UpdateManyTagsWarning() => HasManyTagsWarning = works.Any(work => work.HasManyTags);
+
+    partial void OnSelectedRowChanged(PublicationWorkRow? value)
+    {
+        if (editingWork is not null && !ReferenceEquals(editingWork, value?.Work))
+            CommitEdit();
+    }
+
+    /// <summary>First click selects the row; a second click on its title or tags opens the editor.</summary>
+    internal void Activate(PublicationWorkOption work, PublicationCell cell)
+    {
+        if (finished || Rows.FirstOrDefault(row => ReferenceEquals(row.Work, work)) is not { } row)
+            return;
+        if (SelectedRow?.Work.Id != work.Id)
+        {
+            CommitEdit();
+            SelectedRow = row;
+            return;
+        }
+        BeginEdit(work, cell);
+    }
+
+    private void BeginEdit(PublicationWorkOption work, PublicationCell cell)
+    {
+        bool alreadyEditing = ReferenceEquals(editingWork, work) &&
+            (cell == PublicationCell.Title ? work.IsEditingTitle : work.IsEditingTags);
+        if (alreadyEditing)
+            return;
+        CommitEdit();
+        editingWork = work;
+        if (cell == PublicationCell.Title)
+            work.BeginTitleEdit();
+        else
+            work.BeginTagsEdit();
+    }
+
+    internal void CommitEdit()
+    {
+        if (editingWork is not { } work)
+            return;
+        editingWork = null;
+        work.CommitEdit();
+    }
+
+    internal void CancelEdit()
+    {
+        if (editingWork is not { } work)
+            return;
+        editingWork = null;
+        work.CancelEdit();
     }
 
     private void SetSelection(string workId, string accountId, bool value)
@@ -218,11 +471,12 @@ internal sealed partial class PublicationArrangementViewModel : ObservableObject
     {
         if (!HasSelection())
             return;
+        CommitEdit();
         finished = true;
         var targets = (from work in works
                        from account in accounts
                        where selected.Contains((work.Id, account.Id))
-                       select new PublicationTarget(work.Id, account.Id, work.Revision)).ToArray();
+                       select new PublicationTarget(work.Id, account.Id, work.Revision, work.Overrides)).ToArray();
         Close?.Invoke(new PublicationArrangement(Guid.NewGuid().ToString("N"), targets));
     }
 
@@ -231,6 +485,7 @@ internal sealed partial class PublicationArrangementViewModel : ObservableObject
     {
         if (finished)
             return;
+        CancelEdit();
         finished = true;
         Close?.Invoke(null);
     }

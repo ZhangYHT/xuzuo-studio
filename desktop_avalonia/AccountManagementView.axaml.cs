@@ -82,6 +82,7 @@ public sealed partial class AccountManagementView : UserControl
             Title = "确认回收账号", Width = 440, SizeToContent = SizeToContent.Height,
             CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner
         };
+        dialog.Classes.Add("dialog");
         var cancel = new Button { Content = "返回", IsCancel = true };
         var confirm = new Button { Content = "移入回收站" };
         confirm.Classes.Add("primary");

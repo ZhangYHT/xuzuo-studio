@@ -263,8 +263,8 @@ def validate(fixture, compiler, bundle, manifest):
         marker = baseline / "_internal/workbench/native-candidate.marker"
         marker.parent.mkdir(parents=True)
         marker.write_text(NATIVE_CANDIDATE_ID + "\n", encoding="utf-8")
-    legacy = compile_setup(compiler, template, baseline, fixture / "setup-old", "0.0.1",
-                           "NativeCandidate" if candidate else None)
+    previous = compile_setup(compiler, template, baseline, fixture / "setup-old", "0.0.1",
+                           "NativeCandidate" if candidate else "NativeRelease")
     upgrade = compile_setup(compiler, template, bundle, fixture / "setup-native", VERSION,
                             "NativeCandidate" if candidate else "NativeRelease")
     payload = file_snapshot(bundle, audit_bundle(bundle))
@@ -287,7 +287,7 @@ def validate(fixture, compiler, bundle, manifest):
         require(refusal.returncode != 0 and registration(namespace) is None and
                 file_snapshot(conflicting) == conflicting_files,
                 "Installer accepted a folder occupied by an incompatible edition")
-        run_setup(legacy, fixture, "install", f"/DIR={installed}")
+        run_setup(previous, fixture, "install", f"/DIR={installed}")
         (installed / changed).write_bytes(b"Changed by fixture user")
         (installed / unknown).write_bytes(b"Owned by fixture user")
         before = registration(namespace)
@@ -326,7 +326,7 @@ def validate(fixture, compiler, bundle, manifest):
                        timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
 
         if not candidate:
-            run_setup(legacy, fixture, "reinstall-legacy")
+            run_setup(previous, fixture, "reinstall-previous")
             restored = registration(namespace)
             require(restored == before and (installed / "XuzuoStudio.exe").read_bytes() ==
                     (baseline / "XuzuoStudio.exe").read_bytes()
@@ -345,7 +345,7 @@ def validate(fixture, compiler, bundle, manifest):
                 "incompatible_edition_protected": True, "running_mutex_blocks_upgrade": True,
                 "upgrade_reused_install_directory": True, "installed_files_verified": len(payload),
                 "shortcuts_verified": len(links), "installed_native_runtime": True,
-                "legacy_reinstall_reused_install_directory": True if not candidate else None,
+                "previous_reinstall_reused_install_directory": True if not candidate else None,
                 "uninstaller_removed_payload_and_registration": registration(namespace) is None,
                 "workspace_and_preference_preserved": True, "workers_started": False}
     finally:

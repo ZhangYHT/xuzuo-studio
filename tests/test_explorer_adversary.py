@@ -358,6 +358,9 @@ class ExplorerAdversaryTests(unittest.TestCase):
             db.execute("DROP INDEX IF EXISTS one_active_plan_per_work_account")
             db.execute("CREATE UNIQUE INDEX one_active_plan_per_work ON tasks(draft_id) WHERE status NOT IN ('cancelled','recorded') AND trashed_at IS NULL")
             db.execute("PRAGMA user_version=4")
+            # A pre-6 workspace predates this in-generation marker; leaving it
+            # behind would make the backfill look already applied.
+            db.execute("DELETE FROM catalog_migrations")
         self.store = Store(self.directory, credentials=NoCredentials())
         migrated = self.store.state()["tasks"][0]
         self.assertEqual(migrated["id"], plan["id"])

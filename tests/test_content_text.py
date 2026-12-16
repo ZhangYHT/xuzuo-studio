@@ -1,6 +1,7 @@
 import unittest
 
-from workbench.content_text import normalize_tags, parse_caption, parse_filename
+from workbench.content_text import (comparable_copy, copy_matches, copy_mismatch_detail, normalize_tags,
+                                     parse_caption, parse_filename, trailing_topic)
 
 
 class ContentTextTests(unittest.TestCase):
@@ -73,6 +74,34 @@ class ContentTextTests(unittest.TestCase):
         self.assertEqual(normalize_tags(""), [])
         with self.assertRaises(ValueError):
             normalize_tags(["话题", 42])
+
+    def test_trailing_topic_marks_only_a_final_half_width_topic(self):
+        self.assertEqual(trailing_topic("正文\n#甲 #末话题"), (6, "末话题"))
+        self.assertEqual(trailing_topic("#甲#乙"), (2, "乙"))
+        self.assertIsNone(trailing_topic("#话题。"))
+        self.assertIsNone(trailing_topic("正文 #话题 "))
+        self.assertIsNone(trailing_topic("正文\n＃全角话题"))
+        self.assertIsNone(trailing_topic("今天学 C#开发"))
+        self.assertIsNone(trailing_topic("正文"))
+        self.assertIsNone(trailing_topic("#"))
+
+    def test_readback_comparison_ignores_platform_separators_and_widget_anchors(self):
+        self.assertTrue(copy_matches("正文\n#甲 #乙", "正文\n#甲\u00a0#乙"))
+        self.assertTrue(copy_matches("正文\n#甲 #乙", "正文\n#甲#乙"))
+        self.assertTrue(copy_matches("正文\n#甲", "正文\n#甲\u200b"))
+        self.assertEqual(comparable_copy("  第一行  "), "第一行")
+
+    def test_readback_comparison_still_rejects_visible_changes(self):
+        self.assertFalse(copy_matches("正文\n#甲 #乙", "正文\n#甲"))
+        self.assertFalse(copy_matches("正文\n#甲", "正文\n#乙"))
+        self.assertFalse(copy_matches("正文", "正文 其他"))
+        self.assertFalse(copy_matches("正文\n#甲", "正文\n#甲 其他"))
+        self.assertFalse(copy_matches("用户\u200b正文", "用户正文"))
+
+    def test_mismatch_detail_names_the_first_differing_line(self):
+        detail = copy_mismatch_detail("正文\n#甲 #乙", "正文\n#甲 平台")
+        self.assertIn("第 2 行", detail)
+        self.assertIn("#甲", detail)
 
 
 if __name__ == "__main__":

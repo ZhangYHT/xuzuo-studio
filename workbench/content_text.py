@@ -189,7 +189,19 @@ def publication_copy(body, tags, platform_title=""):
 
 
 def _caption_topics(text):
-    spans, topics, warnings = [], [], []
+    spans, warnings = _topic_spans(text)
+    topics = [topic for _, _, topic in spans]
+    pieces, previous_end = [], 0
+    for start, end, _ in spans:
+        pieces.append(text[previous_end:start])
+        previous_end = end
+    pieces.append(text[previous_end:])
+    return "".join(pieces).strip(), _unique(topics), _unique(warnings)
+
+
+def _topic_spans(text):
+    """Locate topic tokens and the preview warnings for ambiguous markers."""
+    spans, warnings = [], []
     index = 0
     while index < len(text):
         if text[index] not in _MARKERS:
@@ -208,15 +220,76 @@ def _caption_topics(text):
             warnings.append("# 后没有明确的话题内容，已保留原文。")
             index += 1
             continue
-        spans.append((index, end))
-        topics.append(text[index + 1:end])
+        spans.append((index, end, text[index + 1:end]))
         index = end
-    pieces, previous_end = [], 0
-    for start, end in spans:
-        pieces.append(text[previous_end:start])
-        previous_end = end
-    pieces.append(text[previous_end:])
-    return "".join(pieces).strip(), _unique(topics), _unique(warnings)
+    return spans, warnings
+
+
+def trailing_topic(text):
+    """Return the final topic that ends text as (start, label), or None.
+
+    The creator editor only turns a hashtag into a topic widget after a
+    separator, so the topic at the very end needs an explicit commit and a
+    widget check in the readback. Only the half-width marker is reported
+    because the readback recognizes half-width topic widgets.
+    """
+    spans, _ = _topic_spans(text)
+    if not spans or text[spans[-1][0]] != "#":
+        return None
+    start, end, topic = spans[-1]
+    return (start, topic) if end == len(text) else None
+
+_INVISIBLE_MARKERS = "\u200b\u200c\u200d\ufeff"
+
+
+def comparable_copy(text):
+    """Normalize editor artifacts that carry no visible meaning.
+
+    The editor pads lines with spaces and uses a non-breaking space between
+    committed widgets. Zero-width characters are deliberately preserved:
+    they can be part of the user copy, and only the readback may drop the
+    platform caret markers.
+    """
+    lines = []
+    for line in _text(text, "发布文案").replace("\r\n", "\n").replace("\u00a0", " ").split("\n"):
+        lines.append(" ".join(line.split()))
+    return "\n".join(lines).strip()
+
+
+def _topic_signature(text):
+    plain, topics, _ = _caption_topics(text)
+    return plain, [topic.strip(_INVISIBLE_MARKERS) for topic in topics]
+
+
+def copy_matches(expected, actual):
+    """Compare confirmed and read-back copy, tolerating platform separators.
+
+    Topic widgets may be separated by nothing, a space or a non-breaking
+    space, and a widget label may carry a zero-width caret anchor. Ordered
+    topics and the remaining text still have to agree; user zero-width
+    characters outside topics stay significant.
+    """
+    if comparable_copy(expected) == comparable_copy(actual):
+        return True
+    expected_text, expected_topics = _topic_signature(comparable_copy(expected))
+    actual_text, actual_topics = _topic_signature(comparable_copy(actual))
+    return expected_topics == actual_topics and comparable_copy(expected_text) == comparable_copy(actual_text)
+
+
+def copy_mismatch_detail(expected, actual, limit=80):
+    """Describe the first differing line so a pause message stays actionable."""
+    left = comparable_copy(expected).split("\n")
+    right = comparable_copy(actual).split("\n")
+    for index in range(max(len(left), len(right))):
+        expected_line = left[index] if index < len(left) else ""
+        actual_line = right[index] if index < len(right) else ""
+        if expected_line != actual_line:
+            return f"第 {index + 1} 行不一致：确认 {_excerpt(expected_line, limit)}，平台 {_excerpt(actual_line, limit)}"
+    return f"确认 {_excerpt(comparable_copy(expected), limit)}，平台 {_excerpt(comparable_copy(actual), limit)}"
+
+
+def _excerpt(text, limit):
+    return repr(text if len(text) <= limit else text[:limit] + "…")
 
 
 def parse_caption(text, *, explicit_tags=_MISSING):

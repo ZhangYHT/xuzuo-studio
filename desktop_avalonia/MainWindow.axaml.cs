@@ -15,6 +15,7 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
         ConfigureLibraryDrag();
+        ConfigureGuide();
         SizeChanged += (_, _) => UpdateClientLayout();
         Opened += (_, _) => WindowPlacement.FitInitialWindowsPlacement(this);
     }
