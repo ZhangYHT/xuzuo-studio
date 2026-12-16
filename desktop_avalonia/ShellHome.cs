@@ -9,7 +9,7 @@ internal sealed record Statistic(string Label, string Value, string IconKey = "I
     ICommand? Command = null, object? Parameter = null);
 
 /// <summary>A one-click action in the workbench right rail.</summary>
-internal sealed record HomeAction(string Label, string Detail, string IconKey, ICommand Command);
+internal sealed record HomeAction(string Label, string Detail, string IconKey, ICommand Command, object? Parameter = null);
 
 /// <summary>One line of the workbench health card.</summary>
 internal sealed record HomeStatus(string Label, string Value, string Tone = "")
@@ -54,7 +54,7 @@ internal sealed partial class ShellViewModel
         ];
         HomeActions =
         [
-            new("新建作品", "导入素材并排队", "Icon.plus", NewWorkCommand),
+            new("导入素材", "导入图文、视频或 ZIP 到作品库", "Icon.upload", ImportCommand, "files"),
             new("发布队列", $"{recent.Counts.Processing} 条处理中", "Icon.queue", new RelayCommand(() => Navigate("queue"))),
             new("账号管理", $"{overview.Accounts} 个启用账号", "Icon.account", new RelayCommand(() => Navigate("accounts"))),
             new("发布记录", $"{overview.ReceivedToday} 条今日接收", "Icon.receipt", new RelayCommand(() => Navigate("receipts"))),

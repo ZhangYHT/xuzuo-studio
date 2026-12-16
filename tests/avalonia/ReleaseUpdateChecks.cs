@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -16,6 +17,8 @@ internal static class ReleaseUpdateChecks
     {
         await VerifyClientAsync();
         await VerifyViewModelAsync();
+        await VerifyProxyFallbackAsync();
+        await VerifyManualDownloadAsync();
         await VerifyBackgroundChecksAsync();
         VerifySupervisedBridge();
         Console.WriteLine("release update checks passed");
@@ -239,6 +242,139 @@ internal static class ReleaseUpdateChecks
         toggled.AutoCheckEnabled = false;
         Require(!preferences.AutoCheck && !new ReleaseUpdatesViewModel(client, preferences).AutoCheckEnabled,
             "The automatic check switch must be persisted for the next start.");
+    }
+
+    private static async Task VerifyProxyFallbackAsync()
+    {
+        // A healthy primary transport must never cause a second request.
+        int healthy = 0;
+        using var healthyHttp = new HttpClient(new Handler(_ => { healthy++; return Metadata(); }));
+        var healthyClient = new ReleaseUpdateClient(healthyHttp);
+        Require(await healthyClient.CheckAsync(new Version(0, 9, 9), default) is not null && healthy == 1,
+            "A healthy transport must answer with a single request and no proxy-free retry.");
+
+        // A TLS/proxy failure on the primary request falls back to exactly one proxy-free request.
+        int primary = 0;
+        int fallback = 0;
+        const string api = "https://api.github.com/repos/ZhangYHT/xuzuo-studio/releases/latest";
+        using var proxyHttp = new HttpClient(new Handler(_ =>
+        {
+            primary++;
+            throw new HttpRequestException("系统代理的 TLS 中间人导致证书校验失败",
+                new AuthenticationException("The remote certificate is invalid because of errors in the certificate chain."));
+        }));
+        using var directHttp = new HttpClient(new Handler(request =>
+        {
+            fallback++;
+            Require(request.RequestUri!.AbsoluteUri == api, "The proxy-free retry must hit the same release API.");
+            return Metadata();
+        }));
+        var client = new ReleaseUpdateClient(proxyHttp, directHttp);
+        var release = await client.CheckAsync(new Version(0, 9, 9), default) ??
+            throw new InvalidOperationException("The proxy-free retry must surface the published release.");
+        Require(release.Version == new Version(0, 10, 2) && primary == 1 && fallback == 1,
+            "A proxy/TLS failure must be retried once with proxy disabled.");
+
+        // The download request uses the same fallback path.
+        int downloadPrimary = 0;
+        int downloadFallback = 0;
+        using var downloadProxy = new HttpClient(new Handler(_ =>
+        {
+            downloadPrimary++;
+            throw new HttpRequestException("系统代理无法下载安装包", new AuthenticationException("证书不受信任"));
+        }));
+        using var downloadDirect = new HttpClient(new Handler(_ =>
+        {
+            downloadFallback++;
+            return DownloadResponse();
+        }));
+        string folder = Directory.CreateTempSubdirectory("xuzuo-fallback-").FullName;
+        try
+        {
+            string path = await new ReleaseUpdateClient(downloadProxy, downloadDirect)
+                .DownloadAsync(release, folder, null, default);
+            Require(File.ReadAllBytes(path).SequenceEqual(Payload) && downloadPrimary == 1 && downloadFallback == 1,
+                "A TLS failure while downloading must fall back to the proxy-free client once.");
+        }
+        finally { Directory.Delete(folder, recursive: true); }
+
+        // When both paths fail, both low-level reasons must survive in the thrown exception.
+        int bothPrimary = 0;
+        int bothFallback = 0;
+        using var bothProxy = new HttpClient(new Handler(_ =>
+        {
+            bothPrimary++;
+            throw new HttpRequestException("系统代理无法建立 TLS 连接", new AuthenticationException("证书链不受信任"));
+        }));
+        using var bothDirect = new HttpClient(new Handler(_ =>
+        {
+            bothFallback++;
+            throw new HttpRequestException("绕过代理后仍无法连接 api.github.com", new IOException("网络不可达"));
+        }));
+        var bothClient = new ReleaseUpdateClient(bothProxy, bothDirect);
+        try
+        {
+            await bothClient.CheckAsync(new Version(0, 9, 9), default);
+            throw new InvalidOperationException("Failing both transports must throw.");
+        }
+        catch (HttpRequestException error)
+        {
+            Require(error.Message.Contains("系统代理无法建立 TLS 连接") &&
+                    error.Message.Contains("证书链不受信任") &&
+                    error.Message.Contains("绕过代理后仍无法连接") &&
+                    error.Message.Contains("网络不可达"),
+                "A two-sided failure must keep both proxy/TLS and direct-network reasons.");
+        }
+        Require(bothPrimary == 1 && bothFallback == 1, "Each transport must be tried exactly once.");
+
+        var failed = new ReleaseUpdatesViewModel(bothClient, new MemoryUpdatePreferences())
+        {
+            Installed = new Version(0, 9, 9),
+        };
+        await failed.CheckCommand.ExecuteAsync(null);
+        Require(failed.Phase == ReleaseUpdatePhase.Failed &&
+                failed.Message.Contains("证书链不受信任") &&
+                failed.Message.Contains("网络不可达") &&
+                failed.Message.Contains("关闭系统代理") &&
+                failed.Message.Contains("手动下载"),
+            "A failed manual check must show the real SSL/network reasons, the proxy hint and a manual-download option.");
+
+        // The specific no-public-release and rate-limit messages stay distinguishable under the shared advice.
+        using var notFoundHttp = new HttpClient(new Handler(_ => new HttpResponseMessage(HttpStatusCode.NotFound)));
+        var notFound = new ReleaseUpdatesViewModel(new ReleaseUpdateClient(notFoundHttp), new MemoryUpdatePreferences())
+        {
+            Installed = new Version(0, 9, 9),
+        };
+        await notFound.CheckCommand.ExecuteAsync(null);
+        Require(notFound.Phase == ReleaseUpdatePhase.Failed && notFound.Message.Contains("没有可公开访问") &&
+                notFound.Message.Contains("手动下载"), "The no-public-release status must remain recognizable.");
+        using var limitedHttp = new HttpClient(new Handler(_ => new HttpResponseMessage(HttpStatusCode.TooManyRequests)));
+        var limited = new ReleaseUpdatesViewModel(new ReleaseUpdateClient(limitedHttp), new MemoryUpdatePreferences())
+        {
+            Installed = new Version(0, 9, 9),
+        };
+        await limited.CheckCommand.ExecuteAsync(null);
+        Require(limited.Phase == ReleaseUpdatePhase.Failed && limited.Message.Contains("限制访问"),
+            "The rate-limit status must remain recognizable.");
+    }
+
+    private static async Task VerifyManualDownloadAsync()
+    {
+        using var http = new HttpClient(new Handler(_ => Metadata()));
+        Uri? opened = null;
+        var model = new ReleaseUpdatesViewModel(new ReleaseUpdateClient(http), new MemoryUpdatePreferences(),
+            downloadPageLauncher: uri => opened = uri);
+        Require(!model.OpenDownloadPageCommand.CanExecute(null),
+            "The manual download entry must stay hidden until an update is found.");
+        model.Installed = new Version(0, 9, 9);
+        await model.CheckCommand.ExecuteAsync(null);
+        Require(model.HasUpdate && model.OpenDownloadPageCommand.CanExecute(null),
+            "Finding an update must enable the manual download entry.");
+        Uri expected = model.Update!.Notes;
+        model.OpenDownloadPageCommand.Execute(null);
+        Require(opened is not null && opened.AbsoluteUri == expected.AbsoluteUri &&
+                opened.AbsoluteUri.Contains("/releases/tag/v0.10.2"),
+            "The manual download button must open the public releases/tag page via the injected launcher.");
     }
 
     private static async Task VerifyBackgroundChecksAsync()

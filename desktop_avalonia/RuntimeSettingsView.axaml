@@ -145,6 +145,8 @@
             <Button x:Name="InstallUpdate" Content="{Binding PrimaryActionLabel}" Classes="primary"
                     Command="{Binding InstallCommand}" IsEnabled="{Binding CanInstall}" Margin="0,0,8,0" />
             <Button Content="在 GitHub 查看" Click="OpenReleaseNotesClicked" Margin="0,0,8,0" />
+            <Button x:Name="OpenDownloadPage" Content="打开下载页" Command="{Binding OpenDownloadPageCommand}"
+                    IsVisible="{Binding HasUpdate}" Margin="0,0,8,0" />
             <Button Content="跳过此版本" Command="{Binding SkipVersionCommand}" IsEnabled="{Binding CanSkip}" Margin="0,0,8,0" />
             <Button Content="稍后提醒" Command="{Binding RemindLaterCommand}" IsEnabled="{Binding CanSkip}" />
           </WrapPanel>

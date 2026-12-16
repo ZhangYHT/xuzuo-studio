@@ -221,7 +221,7 @@ internal sealed partial class ShellViewModel : ObservableObject, IDisposable
         if (GuideSteps.Length == 0)
             return;
         IsGuiding = true;
-        SelectedGuideStep = GuideSteps.FirstOrDefault(step => !step.Complete) ?? GuideSteps[^1];
+        SelectedGuideStep = GuideSteps[0];
         FocusGuideStep(SelectedGuideStep);
     }
 
@@ -295,7 +295,7 @@ internal sealed partial class ShellViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void ApplyGuide(OnboardingProgress progress)
+    internal void ApplyGuide(OnboardingProgress progress)
     {
         int? current = SelectedGuideStep?.Number;
         Guide = progress;
@@ -316,13 +316,11 @@ internal sealed partial class ShellViewModel : ObservableObject, IDisposable
                 progress.Received, "receipts", "receipts-open")
         ];
         GuideCompletedCount = GuideSteps.Count(step => step.Complete);
-        SelectedGuideStep = current is { } number
-            ? GuideSteps.FirstOrDefault(step => step.Number == number)
-            : IsGuiding ? SelectedGuideStep : GuideSteps.FirstOrDefault(step => !step.Complete);
-        if (IsGuiding && SelectedGuideStep?.Complete == true)
-            SelectedGuideStep = GuideSteps.FirstOrDefault(step => !step.Complete) ?? SelectedGuideStep;
-        if (IsGuiding && GuideSteps.All(step => step.Complete))
-            FinishGuide();
+        // A background refresh only refreshes the completion state shown in the callout.
+        // The highlighted step and the lifetime of the tour belong to Next/Previous,
+        // Finish and StopGuide alone; polling must never jump or close the tour.
+        if (current is { } number)
+            SelectedGuideStep = GuideSteps.FirstOrDefault(step => step.Number == number);
     }
 
     [RelayCommand]

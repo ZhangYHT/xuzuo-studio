@@ -30,7 +30,7 @@ internal static class CompactWindowChecks
             var receipt = model.RecentPublications.First();
             model.RecentPublications = Enumerable.Repeat(receipt, 5).ToArray();
             Dispatcher.UIThread.RunJobs();
-            CheckButtons("刷新", "查看队列", "新建作品", "查看已完成");
+            CheckButtons("刷新", "查看队列", "导入素材", "查看已完成");
             var recent = window.GetVisualDescendants().OfType<Border>().Where(control =>
                 control.IsEffectivelyVisible && control.Classes.Contains("home-recent-entry")).ToArray();
             Require(recent.Length == 5, "The active workbench must render all five recent entries.");
@@ -137,6 +137,46 @@ internal static class CompactWindowChecks
             Dispatcher.UIThread.RunJobs();
             Require(!model.IsGuiding, "Leaving the tour must hide its overlay.");
             LogPageBounds();
+
+            // The update hint appears in the same short, narrow rail without pushing
+            // navigation out of the client or covering the guide dock.
+            var updateHint = window.GetVisualDescendants().OfType<Button>()
+                .Single(control => control.Name == "UpdateHint");
+            Require(!updateHint.IsEffectivelyVisible, "No update hint must show while no release is available.");
+            var hintUpdates = model.RuntimePage!.Updates;
+            hintUpdates.Update = new(new Version(99, 0, 0), "fixture.exe", 1, "",
+                new Uri("https://github.com/"), new Uri("https://github.com/"), "隔离发行日志");
+            hintUpdates.Phase = ReleaseUpdatePhase.Available;
+            Dispatcher.UIThread.RunJobs();
+            Require(updateHint.IsEffectivelyVisible, "An available release must show the compact update hint.");
+            CheckClientBounds(updateHint, "更新提示");
+            var hintNav = navigation.GetVisualDescendants().OfType<ListBoxItem>()
+                .Where(control => control.IsEffectivelyVisible).ToArray();
+            Require(hintNav.Length == model.Navigation.Length, "The hint must not remove any navigation entry.");
+            var guideDock = window.GetVisualDescendants().OfType<Button>()
+                .Single(control => control.Name == "GuideDock");
+            CheckClientBounds(guideDock, "新手向导");
+            foreach (var entry in hintNav)
+            {
+                CheckClientBounds(entry, ((NavigationItem)entry.DataContext!).Label);
+                Require(!Overlaps(entry, updateHint) && !Overlaps(guideDock, updateHint),
+                    "The update hint must not cover navigation or the guide dock in the compact rail.");
+            }
+            model.StartGuideCommand.Execute(null);
+            await model.NavigationLoad;
+            Dispatcher.UIThread.RunJobs();
+            Require(model.IsGuiding && updateHint.IsEffectivelyVisible,
+                "The hint and the guided tour must be able to stay on screen together.");
+            var hintCallout = window.GetVisualDescendants().OfType<Border>()
+                .Single(control => control.Name == "GuideCallout" && control.IsEffectivelyVisible);
+            CheckClientBounds(hintCallout, "引导气泡（更新提示可见）");
+            model.StopGuideCommand.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+            hintUpdates.Update = null;
+            hintUpdates.Phase = ReleaseUpdatePhase.Idle;
+            Dispatcher.UIThread.RunJobs();
+            Require(!updateHint.IsEffectivelyVisible, "The compact hint must hide once the update is dismissed.");
+            LogPageBounds();
         }
         finally
         {
@@ -179,6 +219,15 @@ internal static class CompactWindowChecks
         {
             Console.WriteLine($"Layout {model.SelectedPage.Label} {window.ClientSize} at {window.RenderScaling:P0}; checked controls end at y={lastElementBottom:F1} or above.");
             lastElementBottom = 0;
+        }
+
+        bool Overlaps(Control first, Control second)
+        {
+            if (first.TranslatePoint(default, window) is not { } a || second.TranslatePoint(default, window) is not { } b ||
+                first.TranslatePoint(new Point(first.Bounds.Width, first.Bounds.Height), window) is not { } aEnd ||
+                second.TranslatePoint(new Point(second.Bounds.Width, second.Bounds.Height), window) is not { } bEnd)
+                return false;
+            return a.X < bEnd.X && b.X < aEnd.X && a.Y < bEnd.Y && b.Y < aEnd.Y;
         }
     }
 

@@ -36,7 +36,7 @@ internal static class WindowsLayoutChecks
 
                 await model.LoadAsync();
                 Require(model.Connection == "本机已连接", $"Failed to load the isolated workspace: {model.Message}");
-                await VerifyPageAsync("home", "查看队列", "新建作品");
+                await VerifyPageAsync("home", "查看队列", "导入素材");
                 await VerifyPageAsync("queue", "查看稿件", "下一页");
                 await VerifyPageAsync("works", "新建作品", "编辑作品", "批量编辑");
                 await VerifyPageAsync("accounts", model.AccountsPage!.AddCaption, "登录抖音", "创作者中心");

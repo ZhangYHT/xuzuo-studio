@@ -16,7 +16,7 @@ internal enum ReleaseUpdateStage
 
 internal sealed record ReleaseUpdateProgress(ReleaseUpdateStage Stage, long Bytes, long Total);
 
-internal sealed class ReleaseUpdateClient(HttpClient http)
+internal sealed class ReleaseUpdateClient
 {
     private const string Repository = "ZhangYHT/xuzuo-studio";
     private const string Releases = "https://github.com/" + Repository + "/releases";
@@ -37,6 +37,34 @@ internal sealed class ReleaseUpdateClient(HttpClient http)
 
     internal static ReleaseUpdateClient Public { get; } = new(PublicHttp);
 
+    private readonly HttpClient http;
+    private readonly HttpClient? proxyFreeHttp;
+    private HttpClient? lazyProxyFreeHttp;
+
+    /// <summary>The optional second client is the proxy-free retry path; tests inject it to avoid a real browser/network.</summary>
+    internal ReleaseUpdateClient(HttpClient http, HttpClient? proxyFreeHttp = null)
+    {
+        this.http = http;
+        this.proxyFreeHttp = proxyFreeHttp;
+    }
+
+    /// <summary>A client that mirrors the public handler but never consults the system proxy.</summary>
+    private HttpClient ProxyFreeHttp
+    {
+        get
+        {
+            if (proxyFreeHttp is not null)
+                return proxyFreeHttp;
+            return lazyProxyFreeHttp ??= new HttpClient(new SocketsHttpHandler
+            {
+                AllowAutoRedirect = false,
+                UseCookies = false,
+                UseProxy = false,
+                ConnectTimeout = TimeSpan.FromSeconds(10)
+            }) { Timeout = Timeout.InfiniteTimeSpan };
+        }
+    }
+
     /// <summary>Per-user cache that only receives installers matching a published release asset.</summary>
     internal static string UpdateCacheRoot => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "XuzuoStudio", "updates");
@@ -51,9 +79,14 @@ internal sealed class ReleaseUpdateClient(HttpClient http)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         deadline.CancelAfter(TimeSpan.FromSeconds(20));
-        using var request = Request(Latest);
-        request.Headers.Accept.ParseAdd("application/vnd.github+json");
-        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
+        HttpRequestMessage RequestLatest()
+        {
+            var request = Request(Latest);
+            request.Headers.Accept.ParseAdd("application/vnd.github+json");
+            return request;
+        }
+        using var response = await SendWithFallbackAsync(RequestLatest, HttpCompletionOption.ResponseHeadersRead,
+            deadline.Token);
         if (response.StatusCode == HttpStatusCode.NotFound)
             throw new InvalidOperationException("暂时没有可公开访问的正式发行。");
         if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
@@ -177,8 +210,9 @@ internal sealed class ReleaseUpdateClient(HttpClient http)
     {
         for (int redirects = 0; redirects <= 3; redirects++)
         {
-            using var request = Request(uri);
-            var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellation);
+            Uri current = uri;
+            var response = await SendWithFallbackAsync(() => Request(current),
+                HttpCompletionOption.ResponseHeadersRead, cancellation);
             if (response.StatusCode is not (HttpStatusCode.MovedPermanently or HttpStatusCode.Found or
                 HttpStatusCode.SeeOther or HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect))
                 return response;
@@ -190,6 +224,50 @@ internal sealed class ReleaseUpdateClient(HttpClient http)
             uri = location;
         }
         throw new InvalidDataException("安装包下载地址校验失败。");
+    }
+
+    /// <summary>
+    /// Sends one request through the configured client. A transport-level failure (TLS/certificate/proxy)
+    /// is retried exactly once with UseProxy=false so a local intercepting proxy cannot be
+    /// the sole reason an update fails. On a normal response no second request is ever made. When both paths
+    /// fail, the real reasons of both failures are preserved in the thrown exception.
+    /// </summary>
+    private async Task<HttpResponseMessage> SendWithFallbackAsync(Func<HttpRequestMessage> requestFactory,
+        HttpCompletionOption completion, CancellationToken cancellation)
+    {
+        HttpResponseMessage response;
+        try
+        {
+            using var request = requestFactory();
+            response = await http.SendAsync(request, completion, cancellation);
+        }
+        catch (HttpRequestException primaryError)
+        {
+            // A request message cannot be sent twice, so build a fresh one for the retry.
+            using var retry = requestFactory();
+            try
+            {
+                response = await ProxyFreeHttp.SendAsync(retry, completion, cancellation);
+            }
+            catch (HttpRequestException fallbackError)
+            {
+                throw new HttpRequestException(
+                    "连接 GitHub 失败：" + Describe(primaryError) +
+                    "；已绕过系统代理重试但仍然失败：" + Describe(fallbackError),
+                    new AggregateException(primaryError, fallbackError));
+            }
+        }
+        return response;
+    }
+
+    /// <summary>Include TLS/certificate/network inner errors in the message, not only the outer wrapper text.</summary>
+    private static string Describe(Exception error)
+    {
+        var parts = new List<string>();
+        for (Exception? current = error; current is not null && parts.Count < 8; current = current.InnerException)
+            if (!string.IsNullOrWhiteSpace(current.Message) && !parts.Contains(current.Message))
+                parts.Add(current.Message);
+        return string.Join("；", parts);
     }
 
     private static HttpRequestMessage Request(Uri uri)

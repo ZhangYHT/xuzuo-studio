@@ -79,7 +79,15 @@ public sealed partial class RuntimeSettingsView : UserControl
         {
             model.Updates.InstallRequest = RequestUpdateInstallAsync;
             model.Updates.ConfirmInstall = ConfirmUpdateInstallAsync;
+            model.Updates.DownloadPageLauncher = uri => _ = LaunchDownloadPageAsync(model, uri);
         }
+    }
+
+    /// <summary>Open the public releases/tag page so the installer can be downloaded manually.</summary>
+    private async Task LaunchDownloadPageAsync(RuntimeSettingsViewModel model, Uri uri)
+    {
+        if (TopLevel.GetTopLevel(this) is { } top && !await top.Launcher.LaunchUriAsync(uri))
+            model.Updates.Message = "无法打开浏览器，请在浏览器中访问 GitHub 发布页手动下载安装。";
     }
 
     /// <summary>Ask before interrupting a busy publication queue.</summary>

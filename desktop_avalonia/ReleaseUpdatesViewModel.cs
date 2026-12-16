@@ -26,6 +26,7 @@ internal sealed partial class ReleaseUpdatesViewModel : ObservableObject
     private const int ProgressIntervalMilliseconds = 90;
     private const int AutoCheckDelaySeconds = 3;
     private const int RemindLaterDays = 3;
+    private const string FailureAdvice = "\n\n可先关闭系统代理后重试，或打开 GitHub 发布页手动下载安装。";
 
     private readonly ReleaseUpdateClient client;
     private readonly IUpdatePreferences preferences;
@@ -39,16 +40,19 @@ internal sealed partial class ReleaseUpdatesViewModel : ObservableObject
     private double transferRate;
 
     internal ReleaseUpdatesViewModel(ReleaseUpdateClient client, IUpdatePreferences? preferences = null,
-        Func<Version, string>? downloadFolder = null)
+        Func<Version, string>? downloadFolder = null, Action<Uri>? downloadPageLauncher = null)
     {
         this.client = client;
         this.preferences = preferences ?? new RegistryUpdatePreferences();
         this.downloadFolder = downloadFolder ?? ReleaseUpdateClient.DownloadFolder;
+        DownloadPageLauncher = downloadPageLauncher;
     }
 
     /// <summary>Set by the window: verifies the saved installer, asks the launcher to install it and exits.</summary>
     internal Func<string, CancellationToken, Task<bool>>? InstallRequest { get; set; }
     internal Func<Task<bool>>? ConfirmInstall { get; set; }
+    /// <summary>Set by the view (or injected in tests): opens the public releases/tag page for a manual download.</summary>
+    internal Action<Uri>? DownloadPageLauncher { get; set; }
 
     [ObservableProperty] private Version? installed;
     [ObservableProperty] private ReleaseUpdate? update;
@@ -73,6 +77,7 @@ internal sealed partial class ReleaseUpdatesViewModel : ObservableObject
         ReleaseUpdatePhase.Verifying;
     public bool CanInstall => HasUpdate && !IsBusy;
     public bool CanSkip => HasUpdate && !IsBusy;
+    public bool CanOpenDownloadPage => HasUpdate;
     public string PrimaryActionLabel => Phase switch
     {
         ReleaseUpdatePhase.Downloading => "正在下载…",
@@ -137,6 +142,7 @@ internal sealed partial class ReleaseUpdatesViewModel : ObservableObject
         CancelCommand.NotifyCanExecuteChanged();
         SkipVersionCommand.NotifyCanExecuteChanged();
         RemindLaterCommand.NotifyCanExecuteChanged();
+        OpenDownloadPageCommand.NotifyCanExecuteChanged();
     }
 
     [RelayCommand(CanExecute = nameof(CanCheck))]
@@ -213,6 +219,18 @@ internal sealed partial class ReleaseUpdatesViewModel : ObservableObject
 
     [RelayCommand(CanExecute = nameof(CanCancel))]
     private void Cancel() => operation?.Cancel();
+
+    /// <summary>Manual download entry: opens the published releases/tag page instead of the in-app installer.</summary>
+    [RelayCommand(CanExecute = nameof(CanOpenDownloadPage))]
+    private void OpenDownloadPage()
+    {
+        if (Update is not { } release || DownloadPageLauncher is not { } launch)
+        {
+            Message = "暂时无法打开下载页，请在浏览器中访问 GitHub 发布页手动下载安装。";
+            return;
+        }
+        launch(release.Notes);
+    }
 
     /// <summary>Stops any background work when the settings page or window is being closed.</summary>
     internal void Close()
@@ -299,26 +317,26 @@ internal sealed partial class ReleaseUpdatesViewModel : ObservableObject
             if (!automatic)
                 Fail(error.Message);
         }
-        catch (JsonException)
+        catch (JsonException error)
         {
             if (!automatic)
-                Fail("GitHub 返回的发行信息无法读取。");
+                Fail("GitHub 返回的发行信息无法读取：" + Describe(error));
         }
-        catch (HttpRequestException)
+        catch (HttpRequestException error)
         {
             if (!automatic)
-                Fail("暂时无法连接 GitHub 或读取更新，请稍后再试。");
+                Fail("连接 GitHub 或下载更新失败：" + Describe(error));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             if (!automatic)
-                Fail("无法保存安装包。请检查网络、剩余空间和本机文件夹权限。");
+                Fail("无法保存安装包，请检查网络、剩余空间和本机文件夹权限：" + Describe(error));
         }
         catch (Exception error)
         {
             Trace.TraceError("Update operation failed: {0}", error.GetType().Name);
             if (!automatic)
-                Fail("更新过程中遇到问题，请稍后重试。");
+                Fail("更新过程中遇到问题：" + Describe(error));
         }
         finally
         {
@@ -347,9 +365,37 @@ internal sealed partial class ReleaseUpdatesViewModel : ObservableObject
 
     private void Fail(string message)
     {
-        Message = message;
+        // Keep the specific status text (e.g. 「没有可公开访问」「GitHub 限制访问」) intact and add an
+        // actionable way out: disable the intercepting proxy and retry, or download from the release page.
+        Message = message + FailureAdvice;
         ResetProgress();
         Phase = ReleaseUpdatePhase.Failed;
+    }
+
+    /// <summary>Flatten the full exception chain, including SSL/network inner errors and aggregates, into one readable reason.</summary>
+    private static string Describe(Exception error)
+    {
+        var messages = new List<string>();
+        Collect(error, messages, 0);
+        return string.Join("；", messages);
+    }
+
+    private static void Collect(Exception error, List<string> messages, int depth)
+    {
+        if (depth > 8)
+            return;
+        if (error is not AggregateException && !string.IsNullOrWhiteSpace(error.Message) &&
+            !messages.Contains(error.Message))
+            messages.Add(error.Message);
+        if (error is AggregateException aggregate)
+        {
+            foreach (var inner in aggregate.InnerExceptions)
+                Collect(inner, messages, depth + 1);
+        }
+        else if (error.InnerException is { } inner)
+        {
+            Collect(inner, messages, depth + 1);
+        }
     }
 
     private void ApplyProgress(ReleaseUpdateProgress value)

@@ -423,7 +423,7 @@
     <Setter Property="HorizontalContentAlignment" Value="Stretch" />
   </Style>
   <Style Selector="Button.quickTile:pointerover /template/ Border#PART_Root">
-    <Setter Property="Background" Value="{DynamicResource SurfaceContainer}" />
+    <Setter Property="Background" Value="{DynamicResource SurfaceHighest}" />
   </Style>
   <Style Selector="Border.quickIcon">
     <Setter Property="Width" Value="30" />

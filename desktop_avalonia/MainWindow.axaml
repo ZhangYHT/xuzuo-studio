@@ -42,6 +42,27 @@
     <Style Selector="Window.short-client Border.home-recent-entry">
       <Setter Property="MinHeight" Value="28" />
     </Style>
+    <Style Selector="Button.updateHint">
+      <Setter Property="Padding" Value="11,7" />
+      <Setter Property="MinHeight" Value="30" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="{DynamicResource OutlineVariant}" />
+      <Setter Property="Background" Value="{DynamicResource WarningContainer}" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.updateHint:pointerover /template/ Border#PART_Root">
+      <Setter Property="Background" Value="{DynamicResource SurfaceHigh}" />
+    </Style>
+    <Style Selector="Window.narrow-nav Button.updateHint">
+      <Setter Property="Padding" Value="8,5" />
+      <Setter Property="MinHeight" Value="0" />
+    </Style>
+    <Style Selector="Window.narrow-nav Grid.navRows">
+      <Setter Property="RowSpacing" Value="6" />
+    </Style>
     <Style Selector="Button.guideDock">
       <Setter Property="Padding" Value="12,10" />
       <Setter Property="CornerRadius" Value="14" />
@@ -187,7 +208,7 @@
     <Grid x:Name="ShellGrid" Grid.Row="1" ColumnDefinitions="208,*">
     <!-- ================= navigation rail ================= -->
     <Border x:Name="NavRail" Grid.Column="0" Classes="rail" Padding="12,16,12,14">
-      <Grid RowDefinitions="Auto,*,Auto,Auto" RowSpacing="12">
+      <Grid Classes="navRows" RowDefinitions="Auto,*,Auto,Auto,Auto" RowSpacing="12">
         <Border x:Name="WorkspaceChip" Classes="chip" HorizontalAlignment="Stretch" Padding="11,7"
                 Background="{DynamicResource SurfaceHigh}">
           <StackPanel Orientation="Horizontal" Spacing="8">
@@ -224,7 +245,19 @@
                          Value="{Binding GuideCompletedCount, Mode=OneWay}" />
           </StackPanel>
         </Button>
-        <StackPanel x:Name="AccountBlock" Grid.Row="3" Spacing="10" Margin="8,0,4,0">
+        <Button x:Name="UpdateHint" Grid.Row="3" Classes="updateHint"
+                IsVisible="{Binding RuntimePage.Updates.HasUnseenUpdate}"
+                Command="{Binding NavigateCommand}" CommandParameter="settings"
+                ToolTip.Tip="{Binding RuntimePage.Updates.UpdateVersion}"
+                AutomationProperties.Name="发现可用更新">
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+            <Ellipse Width="7" Height="7" Fill="{DynamicResource Warning}" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="1" Text="发现新版本" FontSize="11.5" FontWeight="600"
+                       Foreground="{DynamicResource Warning}" TextTrimming="CharacterEllipsis"
+                       VerticalAlignment="Center" />
+          </Grid>
+        </Button>
+        <StackPanel x:Name="AccountBlock" Grid.Row="4" Spacing="10" Margin="8,0,4,0">
           <Border Classes="divider" />
           <StackPanel Orientation="Horizontal" Spacing="10">
             <Border Width="30" Height="30" CornerRadius="999" Background="{DynamicResource SecondaryContainer}">
@@ -277,7 +310,9 @@
               <TextBlock Classes="title" Text="今天的投稿" VerticalAlignment="Center" />
               <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
                 <Button Classes="text" Content="查看队列" Command="{Binding SeeProcessingPublicationsCommand}" />
-                <Button Classes="primary" Content="新建作品" Command="{Binding NewWorkCommand}" IsEnabled="{Binding !Changing}" />
+                <Button Classes="primary" Content="导入素材" Command="{Binding ImportCommand}"
+                        CommandParameter="files" ToolTip.Tip="导入图文、视频或 ZIP 创建作品"
+                        IsEnabled="{Binding !Changing}" />
               </StackPanel>
             </Grid>
             <ItemsControl ItemsSource="{Binding Statistics}">
@@ -356,7 +391,7 @@
                 <ItemsControl ItemsSource="{Binding HomeActions}">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:HomeAction">
-                      <Button Classes="quickTile" Command="{Binding Command}">
+                      <Button Classes="quickTile" Command="{Binding Command}" CommandParameter="{Binding Parameter}">
                         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
                           <Border Classes="quickIcon">
                             <c:Icon Data="{Binding IconKey, Converter={StaticResource IconResource}}" Width="15" Height="15" />
