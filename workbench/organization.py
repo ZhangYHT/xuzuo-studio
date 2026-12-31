@@ -33,6 +33,29 @@ def normalize_category_path(value):
     return result
 
 
+def renamed_folder_name(name, rule):
+    """Apply one rename rule to an existing folder name."""
+    if not isinstance(rule, dict):
+        raise DomainError("请提供重命名规则", field="rule")
+    mode = rule.get("mode")
+    if mode in {"prefix", "suffix"}:
+        value = rule.get("value")
+        if not isinstance(value, str) or not value.strip():
+            raise DomainError("请填写要添加的文字", field="value")
+        candidate = value.strip() + name if mode == "prefix" else name + value.strip()
+    elif mode == "replace":
+        search = rule.get("search")
+        replacement = rule.get("replacement", "")
+        if not isinstance(search, str) or not search:
+            raise DomainError("请填写要查找的文字", field="search")
+        if not isinstance(replacement, str):
+            raise DomainError("请填写替换后的文字", field="replacement")
+        candidate = name.replace(search, replacement)
+    else:
+        raise DomainError("重命名方式不存在", field="mode")
+    return normalize_category_path([candidate])[0]
+
+
 def reserve_import_name(preferred, reserved):
     name, number = preferred, 2
     while name.casefold() in reserved:
@@ -591,14 +614,17 @@ class LibraryOrganization:
         siblings[index:index] = identifiers
         self._order(db, "work", parent, siblings)
 
-    def _move_folders(self, db, data):
+    @staticmethod
+    def _folder_ids(data):
         identifiers = data.get("ids")
         if (not isinstance(identifiers, list) or not 1 <= len(identifiers) <= 500 or
                 any(not isinstance(value, str) or not value for value in identifiers) or
                 len(set(identifiers)) != len(identifiers)):
             raise DomainError("请选择 1 至 500 个不同文件夹", field="ids")
-        parent = data.get("parent_id")
-        self._folder(db, parent)
+        return identifiers
+
+    def _selected_roots(self, db, identifiers):
+        """Drop selections whose ancestor is selected too, so each tree is handled once."""
         folders = {folder["id"]: folder for folder in self.state(db)["folders"]}
         selected = set(identifiers)
         roots = []
@@ -613,6 +639,13 @@ class LibraryOrganization:
                 ancestor = folders[ancestor]["parent_id"]
             if not nested:
                 roots.append(identifier)
+        return roots, folders
+
+    def _move_folders(self, db, data):
+        identifiers = self._folder_ids(data)
+        parent = data.get("parent_id")
+        self._folder(db, parent)
+        roots, folders = self._selected_roots(db, identifiers)
         names = {folder["name"].casefold() for folder in folders.values()
                  if folder["parent_id"] == parent and folder["id"] not in roots}
         for identifier in roots:
@@ -676,6 +709,31 @@ class LibraryOrganization:
                     result.update(self.recycle_tree(db, item["id"]))
                     if cleanup:
                         result["recycled_folder_count"] = self.recycle_empty_folders(db, [item["parent_id"]])
+                elif operation == "remove_folders":
+                    roots, _ = self._selected_roots(db, self._folder_ids(data))
+                    folders_recycled = works_recycled = 0
+                    for identifier in roots:
+                        self._editable_folder(db, identifier)
+                        outcome = self.recycle_tree(db, identifier)
+                        folders_recycled += outcome["folder_count"]
+                        works_recycled += outcome["work_count"]
+                    result.update({"recycled_folder_count": folders_recycled, "recycled_work_count": works_recycled})
+                elif operation == "rename_folders":
+                    renames = []
+                    for identifier in self._folder_ids(data):
+                        item = self._folder(db, identifier)
+                        self._editable_folder(db, identifier)
+                        renames.append((identifier, item, renamed_folder_name(item["name"], data.get("rule"))))
+                    taken = set()
+                    for identifier, item, name in renames:
+                        key = (item["parent_id"] or "", name.casefold())
+                        if key in taken:
+                            raise DomainError(f"按这个规则会得到两个「{name}」，请调整后再重命名", "duplicate_folder", 409)
+                        self._unique_name(db, item["parent_id"], name, identifier)
+                        taken.add(key)
+                    for identifier, _, name in renames:
+                        db.execute("UPDATE library_folders SET name=? WHERE id=?", (name, identifier))
+                    result["count"] = len(renames)
                 else:
                     raise DomainError("分类操作不存在", "not_found", 404)
                 self._touch(db)

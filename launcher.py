@@ -16,7 +16,8 @@ from workbench import update_installer
 from workbench.errors import DomainError
 from workbench.runtime import (
     DataDirectoryError, InstallationGuard, InstanceLease, default_data_directory, request_activation, request_stop,
-    wait_for_instance, _configured_data_directory, is_native_candidate, locate_workspace, remember_workspace,
+    wait_for_instance, _configured_data_directory, is_native_candidate, locate_workspace, remove_workspace_token,
+    remember_workspace, write_workspace_token,
 )
 from workbench.version import VERSION
 
@@ -171,6 +172,7 @@ def run_application(args, server_factory=None):
     server = None
     thread = None
     pending_update = None
+    workspace_token = None
     guard = InstallationGuard()
     logger = handler = None
     stopped = threading.Event()
@@ -199,6 +201,10 @@ def run_application(args, server_factory=None):
             logger.info("原生桌面交接已核对，已撤回 %d 项旧计划的执行许可", disarmed)
         if manage_location and hasattr(server, "store"):
             remember_workspace(directory, configured, server.store.workspace_id)
+        candidate_token = getattr(server, "workspace_token", None)
+        if isinstance(candidate_token, str) and candidate_token:
+            workspace_token = candidate_token
+            write_workspace_token(directory, workspace_token)
 
         def serve():
             try:
@@ -223,7 +229,16 @@ def run_application(args, server_factory=None):
                     server.start_background_workers()
                     server.dispatch_mode = "ready"
                 emit("desktop_ready")
-            pending_update = run_native_desktop(native, info["url"], lease, stopped, thread, desktop_ready)
+            previous_token = os.environ.get("XUZUO_WORKSPACE_TOKEN")
+            if workspace_token:
+                os.environ["XUZUO_WORKSPACE_TOKEN"] = workspace_token
+            try:
+                pending_update = run_native_desktop(native, info["url"], lease, stopped, thread, desktop_ready)
+            finally:
+                if previous_token is None:
+                    os.environ.pop("XUZUO_WORKSPACE_TOKEN", None)
+                else:
+                    os.environ["XUZUO_WORKSPACE_TOKEN"] = previous_token
         elif args.headless:
             run_headless(lease, stopped, thread)
         else:
@@ -239,6 +254,8 @@ def run_application(args, server_factory=None):
             server.server_close()
         if thread is not None:
             thread.join(timeout=10)
+        if workspace_token:
+            remove_workspace_token(directory, workspace_token)
         for signum, previous in previous_signals.items():
             signal.signal(signum, previous)
         lease.close()

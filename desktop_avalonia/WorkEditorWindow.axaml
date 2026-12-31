@@ -27,7 +27,9 @@
           <StackPanel Grid.Column="1" Spacing="5">
             <TextBlock Text="视频保留原声" IsVisible="{Binding UsesOriginalAudio}" />
             <TextBlock Text="音乐分类" IsVisible="{Binding !UsesOriginalAudio}" />
-            <TextBox Text="{Binding MusicCategory, Mode=TwoWay}" PlaceholderText="卡点" IsReadOnly="{Binding ReadOnly}" IsVisible="{Binding !UsesOriginalAudio}" />
+            <ComboBox ItemsSource="{Binding MusicCategories}" SelectedItem="{Binding MusicCategory, Mode=TwoWay}"
+                      PlaceholderText="选择音乐分类" IsEnabled="{Binding !ReadOnly}"
+                      IsVisible="{Binding !UsesOriginalAudio}" AutomationProperties.Name="音乐分类" />
           </StackPanel>
         </Grid>
         <Grid Grid.Row="2" IsVisible="{Binding HasSchedule}">

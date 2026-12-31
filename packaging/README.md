@@ -1,6 +1,6 @@
 # 序作 Windows 发行
 
-发行入口为 `launcher.py`，版本只在 `workbench/version.py` 修改。当前目标为 Windows 10 1809（内部版本 17763）或更新版本、Windows 11 的 x64 环境，与 Windows x64 桌面版本的支持范围一致。日常同事安装后无需另装 Python，本机投稿统一使用已安装的 Google Chrome。具体发布能力由主应用的执行器状态说明。
+发行入口为 `launcher.py`，版本只在 `workbench/version.py` 修改。当前目标为 Windows 10 1809（内部版本 17763）或更新版本、Windows 11 的 x64 环境，与 Windows x64 桌面版本的支持范围一致。日常安装后无需另装 Python，本机投稿统一使用已安装的 Google Chrome。具体发布能力由主应用的执行器状态说明。
 
 安装器默认程序目录为当前用户的 `%LOCALAPPDATA%\Programs\XuzuoStudio`，可用 `/DIR` 指定其他安装目录。SQLite、素材、暂存、日志和专用浏览器档案使用独立数据目录。0.4.7 按显式 `--data-dir`、`HKCU\Software\XuzuoStudio` 的 `DataDirectory` 值、原 `%LOCALAPPDATA%\XuzuoStudio` 默认值依次选用路径。注册表配置接受有效的绝对路径 `REG_SZ` 或 `REG_EXPAND_SZ`。安装包收集白名单代码，以及必要的 Python、PyAV 和 Playwright 运行依赖。界面与图片解码不再依赖 Qt，Tk 在打包排除列表中。
 
@@ -17,7 +17,7 @@
 
 0.4.12 将已有计划单元格收紧为状态和日期两行，完整账号与日期信息可悬停查看。取消或完成原计划后，该位置恢复为未勾选选框。
 
-历史版本的内部验收记录保留在私有归档，不在公开仓库展开。
+历史版本的详细验收记录不在本仓库展开。
 
 
 

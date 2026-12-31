@@ -110,7 +110,6 @@ internal sealed partial class WorkspaceClient
         request.Headers.Add("X-Workspace-Token", token);
         using var download = CreateClient(http.BaseAddress!, Timeout.InfiniteTimeSpan);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-        limit.CancelAfter(TimeSpan.FromMinutes(5));
         try
         {
             using var response = await download.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, limit.Token);

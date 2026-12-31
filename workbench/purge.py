@@ -1,11 +1,13 @@
 """Permanent removal of recycled management objects and unshared owned files."""
 
-from contextlib import nullcontext
+from contextlib import closing, nullcontext
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
+import sqlite3
 import threading
 import time
 from uuid import uuid4
@@ -157,12 +159,16 @@ class PermanentDeletions:
     def _run(self):
         maintenance_at = 0
         while not self.stopped.is_set():
+            maintenance_error = None
             try:
                 if time.monotonic() >= maintenance_at:
                     maintenance_at = time.monotonic() + 3600
-                    self.maintain()
+                    try:
+                        self.maintain()
+                    except Exception:
+                        maintenance_error = "本机文件清理遇到异常，将在下一轮重试"
                 self.retry(browsers=self.browsers)
-                self.last_error = None
+                self.last_error = maintenance_error
             except Exception:
                 self.last_error = "本机文件清理遇到异常，将在下一轮重试"
             self.stopped.wait(5)
@@ -177,6 +183,19 @@ class PermanentDeletions:
             policy = retention.settings(db)
             for table in ("purge_previews", "trash_batch_previews"):
                 db.execute(f"DELETE FROM {table} WHERE julianday(created_at)<julianday('now','-10 minutes')")
+            # Operation caches and finished login sessions are disposable. The
+            # audit tables (changes/publication history) are deliberately not
+            # truncated here because rollback safety counts them.
+            db.execute("""DELETE FROM requests WHERE created_at IS NOT NULL
+                AND julianday(created_at)<julianday('now','-30 days')""")
+            db.execute("""DELETE FROM batch_previews
+                WHERE julianday(created_at)<julianday('now','-30 days')""")
+            db.execute("""DELETE FROM batch_results WHERE NOT EXISTS(
+                SELECT 1 FROM batch_previews p WHERE p.id=batch_results.preview_id)""")
+            db.execute("""DELETE FROM account_login_sessions
+                WHERE state NOT IN ('opening','waiting_login','verifying')
+                AND julianday(updated_at)<julianday('now','-30 days')
+                AND NOT EXISTS(SELECT 1 FROM accounts a WHERE a.id=account_login_sessions.id)""")
             db.executemany("""INSERT OR IGNORE INTO deletion_history SELECT id,updated_at,? FROM deletion_cleanup
                            WHERE id=? AND updated_at=? AND state='done'""",
                            ((payload, identifier, stamp) for identifier, stamp, payload in archive))
@@ -202,6 +221,29 @@ class PermanentDeletions:
                     db.executemany("UPDATE unattached_uploads SET cleanup_id=? WHERE file=?", ((job, name) for name in files))
         for mode in ("completed_history", "recycled_history"):
             retention.maintain_history(self, mode)
+        self.backup_database()
+
+    def backup_database(self):
+        """Keep one consistent database snapshot per day for fourteen days."""
+        directory = self.store.directory / "backups"
+        directory.mkdir(parents=True, exist_ok=True)
+        day = self.store.clock().strftime("%Y%m%d")
+        target = directory / f"workbench-{day}.sqlite3"
+        existing = sorted(path for path in directory.glob("workbench-*.sqlite3") if re.fullmatch(r"workbench-\d{8}\.sqlite3", path.name))
+        for obsolete in existing[:-14]:
+            obsolete.unlink(missing_ok=True)
+        if target.exists():
+            return
+        temporary = directory / f".workbench-{day}-{uuid4().hex}.tmp"
+        try:
+            with closing(sqlite3.connect(self.store.path.resolve().as_uri() + "?mode=ro", uri=True)) as source, \
+                    closing(sqlite3.connect(temporary)) as destination:
+                source.backup(destination)
+                if destination.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+                    raise ValueError("backup integrity check failed")
+            os.replace(temporary, target)
+        finally:
+            temporary.unlink(missing_ok=True)
 
     def _browser_running(self, browsers, account_id):
         if browsers is None:

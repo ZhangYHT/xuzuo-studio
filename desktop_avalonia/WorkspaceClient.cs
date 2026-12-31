@@ -7,7 +7,11 @@ namespace Xuzuo.Desktop;
 
 internal sealed partial class WorkspaceClient(Uri endpoint) : IDisposable
 {
-    private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(12);
+    // Local reads/writes that are not otherwise classified should not fail while
+    // the catalog is large or the disk is briefly busy. Long operations still
+    // receive their own explicit deadlines below; import preview is unbounded
+    // because it streams local files into staging with visible application state.
+    private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(60);
     private static readonly JsonSerializerOptions Json = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower
@@ -38,7 +42,7 @@ internal sealed partial class WorkspaceClient(Uri endpoint) : IDisposable
             ? address : null;
     }
 
-    public async Task<T> GetAsync<T>(string path, CancellationToken cancellation = default, bool workspaceAuth = false)
+    public async Task<T> GetAsync<T>(string path, CancellationToken cancellation = default, bool workspaceAuth = true)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, path);
         if (workspaceAuth)
@@ -50,7 +54,7 @@ internal sealed partial class WorkspaceClient(Uri endpoint) : IDisposable
         return await ReadAsync<T>(response, deadline.Token);
     }
 
-    public async Task<byte[]> GetBytesAsync(string path, int maxBytes, CancellationToken cancellation = default, bool workspaceAuth = false)
+    public async Task<byte[]> GetBytesAsync(string path, int maxBytes, CancellationToken cancellation = default, bool workspaceAuth = true)
     {
         if (!path.StartsWith("/api/", StringComparison.Ordinal) || path.Contains('\\') || maxBytes <= 0)
             throw new ArgumentException("Workspace downloads require a local API path and a positive size limit.", nameof(path));
@@ -111,7 +115,7 @@ internal sealed partial class WorkspaceClient(Uri endpoint) : IDisposable
         "/api/v3/works/trash" or "/api/v3/receipts/trash" or "/api/v2/trash/restore" or
         "/api/v2/trash/purge-preview" or "/api/v2/trash/purge" => TimeSpan.FromMinutes(3),
         _ when path.StartsWith("/api/v2/imports/", StringComparison.Ordinal) &&
-               path.EndsWith("/commit", StringComparison.Ordinal) => TimeSpan.FromMinutes(3),
+               path.EndsWith("/commit", StringComparison.Ordinal) => Timeout.InfiniteTimeSpan,
         _ => RequestTimeout
     };
 
@@ -122,15 +126,16 @@ internal sealed partial class WorkspaceClient(Uri endpoint) : IDisposable
         return deadline;
     }
 
-    private async Task<string> GetWorkspaceTokenAsync(CancellationToken cancellation = default)
+    private Task<string> GetWorkspaceTokenAsync(CancellationToken cancellation = default)
     {
         if (workspaceToken is { } cached)
-            return cached;
-        var workspace = await GetAsync<WorkspaceSession>("/api/v4/workspace", cancellation);
-        if (workspace.Service != "XuzuoStudio" || string.IsNullOrEmpty(workspace.WorkspaceToken)
-            || ExpectedInstance is not null && workspace.InstanceId != ExpectedInstance)
+            return Task.FromResult(cached);
+        // The launcher passes the per-process loopback credential through the
+        // environment. It is never fetched over unauthenticated HTTP.
+        string? token = Environment.GetEnvironmentVariable("XUZUO_WORKSPACE_TOKEN");
+        if (string.IsNullOrEmpty(token))
             throw new InvalidOperationException("无法验证本机工作区");
-        return workspaceToken = workspace.WorkspaceToken;
+        return Task.FromResult(workspaceToken = token);
     }
 
     private static async Task<T> ReadAsync<T>(HttpResponseMessage response, CancellationToken cancellation)

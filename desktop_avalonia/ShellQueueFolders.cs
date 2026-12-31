@@ -84,20 +84,31 @@ internal sealed partial class ShellViewModel
         string section = queueSection;
         string scope = QueueFilterQuery(includeOptions: false);
         var matching = await client!.GetAsync<QueuePage>(
-            $"/api/v4/publication-queue?section={section}&folder_selection=1{scope}");
+            $"/api/v4/publication-queue?section={section}&folder_selection=1&limit=500{scope}");
         if (!IsQueue || section != queueSection || scope != QueueFilterQuery(includeOptions: false))
             return "筛选已变化，请按当前范围重新勾选。";
         int total = section == "completed" ? matching.Counts.Completed : matching.Counts.Processing;
-        if (matching.Items.Length != total)
-            return "当前匹配超过 500 条，请缩小目录、账号或状态范围后勾选。";
         if (total == 0)
             return "当前筛选下没有可勾选的任务。";
+        var items = new List<QueueItem>(matching.Items);
+        while (items.Count < total)
+        {
+            var page = await client.GetAsync<QueuePage>(
+                $"/api/v4/publication-queue?section={section}&folder_selection=1&limit=500&offset={items.Count}{scope}");
+            if (page.Items.Length == 0)
+                break;
+            items.AddRange(page.Items);
+        }
+        if (!IsQueue || section != queueSection || scope != QueueFilterQuery(includeOptions: false))
+            return "筛选已变化，请按当前范围重新勾选。";
+        if (items.Count != total)
+            return "当前筛选结果发生变化，请刷新后重新勾选。";
         var checks = QueueChecks;
-        int newlyChecked = matching.Items.Count(item => !checks.ContainsKey(item.Id));
-        var ids = matching.Items.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
+        int newlyChecked = items.Count(item => !checks.ContainsKey(item.Id));
+        var ids = items.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
         foreach (var row in QueueRows.Where(row => ids.Contains(row.Item.Id)))
             row.IsChecked = true;
-        foreach (var item in matching.Items)
+        foreach (var item in items)
             checks[item.Id] = item;
         UpdateQueueSelection();
         return newlyChecked == 0 ? "当前匹配项均已勾选。" : $"已新增勾选 {newlyChecked} 条。";

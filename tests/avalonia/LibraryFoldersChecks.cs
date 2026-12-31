@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -13,12 +14,34 @@ internal static class LibraryFoldersChecks
             new("folder-nested", "folder-root", "已选", 1),
             new("folder-empty", null, "空文件夹", 2)
         ];
-        var works = new LibraryFoldersViewModel();
+        using var client = new WorkspaceClient(new Uri("http://127.0.0.1:1"));
+        var works = new LibraryFoldersViewModel(client: client);
         works.LoadWorks(items, 5);
         var root = works.Roots.Single();
         Require(root.Name == "全部作品" && root.IsExpanded, "Works begin with an expanded root.");
         Require(root.Children.Select(node => node.Name).SequenceEqual(["未分类", "来稿", "空文件夹"]),
             "Empty folders, Uncategorized and display order must remain available.");
+        var counted = new LibraryFoldersViewModel();
+        counted.LoadWorks(items, 5, new Dictionary<string, int>
+        {
+            ["all"] = 4, ["unfiled"] = 1, ["work:folder-root"] = 2,
+            ["work:folder-nested"] = 1, ["work:folder-empty"] = 0
+        });
+        var countedRoot = counted.Roots.Single();
+        Require(countedRoot.Count == 4 && countedRoot.Children.Single(node => node.Name == "来稿").Count == 3 &&
+                countedRoot.Children.Single(node => node.Name == "空文件夹").Count == 0,
+            "Directory counts must roll up descendants and keep empty branches explicit.");
+        works.Filter = "空文件夹";
+        Require(works.Roots.Single().Children.Single(node => node.Name == "空文件夹").IsVisible &&
+                !works.Roots.Single().Children.Single(node => node.Name == "来稿").IsVisible,
+            "Directory search must keep matching branches and hide unrelated ones.");
+        works.Filter = "";
+        Require(works.Roots.Single().Children.All(node => node.IsVisible),
+            "Clearing directory search must restore all branches.");
+        works.Selected = root;
+        works.ClickNode(root.Children[1], toggle: true, range: false);
+        Require(works.SelectedNodes.Length == 1 && works.SelectedNodes[0].Name == "来稿",
+            "Checking a folder from the root must not count the virtual root as a selected folder.");
         works.Selected = root.Children[1];
         works.Selected.IsExpanded = true;
         Require(works.Includes("folder-nested", ["过时路径"]), "Descendants match by the stable folder ID.");
@@ -60,6 +83,39 @@ internal static class LibraryFoldersChecks
         finally
         {
             shell.Close();
+        }
+
+        var many = new LibraryFoldersViewModel(client: client);
+        var manyItems = Enumerable.Range(1, 40)
+            .Select(index => new LibraryFolderItem($"folder-{index:00}", null, $"文件夹 {index:00}", index)).ToArray();
+        many.LoadWorks(manyItems, 3);
+        var firstFolder = many.Roots.Single().Children.Single(node => node.Name == "文件夹 01");
+        var secondFolder = many.Roots.Single().Children.Single(node => node.Name == "文件夹 02");
+        many.ClickNode(firstFolder, toggle: true, range: false);
+        many.ClickNode(secondFolder, toggle: true, range: false);
+        Require(many.SelectedNodes.Length == 2, "Checking two folders must select both.");
+        many.LoadWorks(manyItems, 3);
+        Require(many.SelectedNodes.Length == 2 &&
+                many.SelectedNodes.Any(node => node.Name == "文件夹 01") &&
+                many.SelectedNodes.Any(node => node.Name == "文件夹 02"),
+            "A catalog refresh with the same folder snapshot must keep checked folders.");
+        many.Selected = many.Roots.Single().Children.Single(node => node.Name == "文件夹 01");
+        var scrollView = new LibraryFoldersView { DataContext = many };
+        var scrollShell = new Window { Content = scrollView, Width = 360, Height = 420 };
+        scrollShell.Show();
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            var scrollTree = scrollView.GetVisualDescendants().OfType<TreeView>().Single();
+            var scroller = scrollTree.GetVisualDescendants().OfType<ScrollViewer>().First();
+            scroller.Offset = new Vector(0, 240);
+            Dispatcher.UIThread.RunJobs();
+            Require(Equals(scrollTree.SelectedItem, many.Selected),
+                "Scrolling the folder tree must not clear the selected folder.");
+        }
+        finally
+        {
+            scrollShell.Close();
         }
     }
 

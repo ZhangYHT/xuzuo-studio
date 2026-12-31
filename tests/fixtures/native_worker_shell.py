@@ -3,6 +3,7 @@
 from contextlib import closing
 from http.client import HTTPConnection
 import json
+import os
 from pathlib import Path
 import sys
 import time
@@ -24,20 +25,20 @@ def run(address, mode, old_plan, selected_plan):
             response = connection.getresponse()
             return response.status, json.loads(response.read())
 
-    def wait_for(path, matches):
+    def wait_for(path, matches, credential):
         deadline = time.monotonic() + 8
         while time.monotonic() < deadline:
-            status, data = request(path)
+            status, data = request(path, credential=credential)
             if status == 200 and matches(data):
                 return data
             time.sleep(0.04)
         raise AssertionError(f"Timed out waiting for {path}")
 
-    credential = request("/api/v4/workspace")[1]["workspace_token"]
-    assert request("/api/v4/overview")[1]["cursor"]
-    assert request("/api/v4/runtime-settings")[1]["dispatch_mode"] == "starting"
+    credential = os.environ["XUZUO_WORKSPACE_TOKEN"]
+    assert request("/api/v4/overview", credential=credential)[1]["cursor"]
+    assert request("/api/v4/runtime-settings", credential=credential)[1]["dispatch_mode"] == "starting"
     processing = "/api/v4/publication-queue?section=processing"
-    tasks = {task["id"]: task for task in request(processing)[1]["items"]}
+    tasks = {task["id"]: task for task in request(processing, credential=credential)[1]["items"]}
     assert tasks[old_plan]["state"] == "awaiting_start" and not tasks[old_plan]["execution_authorized"]
     start = f"/api/v2/publication-plans/{selected_plan}/start"
     selected = {"expected_revision": tasks[selected_plan]["control_revision"], "idempotency_key": "fixture-explicit-start"}
@@ -50,13 +51,13 @@ def run(address, mode, old_plan, selected_plan):
         return
 
     print("ready", flush=True)
-    wait_for("/api/v4/runtime-settings", lambda reply: reply["dispatch_mode"] == "ready")
+    wait_for("/api/v4/runtime-settings", lambda reply: reply["dispatch_mode"] == "ready", credential)
     status, result = request(start, selected, credential)
     assert status == 200 and result["execution_authorized"]
     assert request(start, selected, credential) == (status, result)
     wait_for("/api/v4/publication-queue?section=completed",
-             lambda reply: [row["id"] for row in reply["items"]] == [selected_plan])
-    remaining, = request(processing)[1]["items"]
+             lambda reply: [row["id"] for row in reply["items"]] == [selected_plan], credential)
+    remaining, = request(processing, credential=credential)[1]["items"]
     assert remaining["id"] == old_plan and not remaining["execution_authorized"]
 
 

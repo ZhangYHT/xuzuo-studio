@@ -83,8 +83,8 @@ def compare_source(executable):
     matched["launcher"] = normalized(marshal.loads(container.extract("launcher"))) == normalized(
         compile(source.read_bytes(), str(source), "exec", dont_inherit=True, optimize=0))
     assert all(matched.values()), matched
-    required = ("workbench.douyin_identity", "workbench.organization", "workbench.execution_monitor",
-                "workbench.media", "workbench.publication_queue")
+    required = ("workbench.browser_driver", "workbench.douyin_identity", "workbench.organization",
+                "workbench.execution_monitor", "workbench.media", "workbench.publication_queue")
     assert all(matched.get(name) for name in required), matched
     forbidden = {"tests", "output", "data", "profiles", "tkinter", "_tkinter", "media_smoke",
                  "crud_smoke", "identity_smoke", "import_smoke", "explorer_smoke", "execution_smoke"}
@@ -109,7 +109,8 @@ def verify(source_test_log, build_log_path=None):
     web_files = sorted(name for name in files if name.startswith("_internal/web/"))
     assert web_files == [], f"The native release must not contain any web resource: {web_files}"
     driver_web = [name for name in files if Path(name).suffix.lower() in {".html", ".js", ".css"}]
-    assert all(name.startswith("_internal/playwright/driver/") for name in driver_web)
+    driver_roots = tuple(f"_internal/{name}/driver/" for name in ("playwright", "patchright"))
+    assert all(name.startswith(driver_roots) for name in driver_web), driver_web
     matched = compare_source(bundle / f"{APP_ID}.exe")
     for name in ("_ssl.pyd", "libssl-3-x64.dll", "libcrypto-3-x64.dll"):
         assert (internal / name).is_file(), f"The native release is missing its SSL runtime: {name}"
@@ -119,7 +120,7 @@ def verify(source_test_log, build_log_path=None):
     for item in provenance["selected"]:
         assert any(Path(item["source"]).resolve().is_relative_to(base) for base in allowed), item["source"]
     licenses = sorted(path.relative_to(bundle).as_posix() for path in (internal / "licenses").rglob("*") if path.is_file())
-    for owner in ("python", "pyinstaller", "playwright", "greenlet", "av", "pillow"):
+    for owner in ("python", "pyinstaller", "playwright", "patchright", "greenlet", "av", "pillow"):
         assert any("/" + owner + "/" in name for name in licenses), owner
     assert (internal / "codex-rejected-cas.pem").stat().st_size == 906
     artifacts = []

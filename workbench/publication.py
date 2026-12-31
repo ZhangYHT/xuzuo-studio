@@ -21,6 +21,15 @@ PLATFORM_MINUTE = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")
 
 LOCAL_TIMEZONE = timezone(timedelta(hours=8))
 DEFAULT_MUSIC_CATEGORY = "卡点"
+# Music library tabs offered by the creator panel, in panel order. The editor
+# shows this list as a dropdown; a category the platform no longer has pauses
+# the item with the tabs it actually found instead of guessing.
+MUSIC_CATEGORIES = (
+    # Tabs in the music panel's first row.
+    "推荐", "热门榜", "收藏", "飙升榜", "原创榜",
+    # Categories behind the "more" arrow at the right end of that row.
+    "卡点", "纯音乐", "旅行", "DJ", "搞笑", "流行", "伤感",
+)
 
 
 def music_category(value=""):

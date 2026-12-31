@@ -283,11 +283,6 @@ internal sealed partial class ShellViewModel
             ActionMessage = "所选作品中有发布计划锁定的条目，请取消勾选后再拖动。";
             return null;
         }
-        if (selection.Length > 500)
-        {
-            ActionMessage = "一次可拖动至多 500 条作品，更多作品可使用「移动到…」。";
-            return null;
-        }
         return new(WorksFolderTree.Revision, selection);
     }
 
@@ -316,7 +311,12 @@ internal sealed partial class ShellViewModel
                 return $"已将「{selection.Folder.Name}」移到「{target.Breadcrumb}」。";
             }
             var works = selection.Works.Where(row => row.FolderId != target.FolderId).Select(row => row.Id!).ToArray();
-            await WriteLibraryMoveAsync("move_works", target.FolderId, works, selection.Revision);
+            int revision = selection.Revision;
+            foreach (var group in works.Chunk(500))
+            {
+                var result = await WriteLibraryMoveAsync("move_works", target.FolderId, group, revision);
+                revision = result.Revision;
+            }
             return $"已移动 {works.Length} 条作品到「{target.Breadcrumb}」。";
         });
     }

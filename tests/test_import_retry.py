@@ -82,7 +82,8 @@ class ImportRetryTests(unittest.TestCase):
             return original_reply(handler, *args, **kwargs)
 
         def get():
-            with urlopen(self.base + url, timeout=15) as response:
+            request = Request(self.base + url, headers={"X-Workspace-Token": self.server.workspace_token})
+            with urlopen(request, timeout=15) as response:
                 return response.read()
 
         with patch.object(Path, "read_bytes", read), patch.object(Handler, "reply", reply), ThreadPoolExecutor(max_workers=2) as pool:

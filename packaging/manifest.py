@@ -2,13 +2,24 @@
 
 import argparse
 import hashlib
-from importlib.metadata import version
+from importlib.metadata import PackageNotFoundError, version
 import json
 from pathlib import Path
 import platform
 
 from smoke import audit_bundle
 from workbench.version import APP_ID, NATIVE_CANDIDATE_ID, VERSION
+
+
+def build_dependency_versions(names):
+    """Record the packages that are actually installed for this build."""
+    recorded = {}
+    for name in names:
+        try:
+            recorded[name] = version(name)
+        except PackageNotFoundError:
+            continue
+    return recorded
 
 
 def artifact_record(path):
@@ -37,7 +48,7 @@ if __name__ == "__main__":
         artifacts.append(installer)
     manifest = {
         "application": APP_ID, "version": VERSION, "python": platform.python_version(),
-        "build_dependencies": {name: version(name) for name in ("PyInstaller", "playwright", "av", "Pillow")},
+        "build_dependencies": build_dependency_versions(("PyInstaller", "playwright", "patchright", "av", "Pillow")),
         "bundle_files": entries,
         "artifacts": [artifact_record(path) for path in artifacts],
         "signed": False,

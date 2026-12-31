@@ -106,6 +106,36 @@ class LibraryOrganizationTests(unittest.TestCase):
         self.assertEqual(self.item(identifier)["revision"], revision + 2)
         self.assertEqual(self.item(identifier)["title"], "生成作品")
 
+    def test_bulk_recycle_takes_each_tree_once(self):
+        outer = self.folder("外层")
+        inner = self.folder("内层", outer)
+        other = self.folder("另一支")
+        self.work("外层作品", ["外层", "内层"])
+        self.work("另一支作品", ["另一支"])
+        result = self.command("remove_folders", ids=[outer, inner, other])
+        self.assertEqual(result["recycled_folder_count"], 3)
+        self.assertEqual(result["recycled_work_count"], 2)
+        self.assertEqual({root["id"] for root in self.store.state()["trash"]["folders"]}, {outer, other})
+
+    def test_bulk_rename_applies_one_rule_to_every_folder(self):
+        first = self.folder("甲")
+        second = self.folder("乙")
+        self.command("rename_folders", ids=[first, second], rule={"mode": "prefix", "value": "1201-"})
+        names = {item["id"]: item["name"] for item in self.store.state()["library"]["folders"]}
+        self.assertEqual((names[first], names[second]), ("1201-甲", "1201-乙"))
+        self.command("rename_folders", ids=[first], rule={"mode": "replace", "search": "1201-", "replacement": ""})
+        names = {item["id"]: item["name"] for item in self.store.state()["library"]["folders"]}
+        self.assertEqual(names[first], "甲")
+
+    def test_bulk_rename_rejects_a_duplicate_or_empty_result(self):
+        self.folder("甲")
+        second = self.folder("乙")
+        with self.assertRaises(DomainError) as duplicate:
+            self.command("rename_folders", ids=[second], rule={"mode": "replace", "search": "乙", "replacement": "甲"})
+        self.assertEqual(duplicate.exception.code, "duplicate_folder")
+        with self.assertRaises(DomainError):
+            self.command("rename_folders", ids=[second], rule={"mode": "replace", "search": "乙", "replacement": ""})
+
     def test_same_level_reorder_and_cross_folder_move_are_persisted(self):
         first, second = self.work("一"), self.work("二")
         parent = self.folder("分类")

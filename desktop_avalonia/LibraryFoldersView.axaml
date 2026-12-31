@@ -1,34 +1,136 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Xuzuo.Desktop"
+             xmlns:c="using:Xuzuo.Desktop.Controls"
              x:Class="Xuzuo.Desktop.LibraryFoldersView" x:DataType="vm:LibraryFoldersViewModel">
-  <Grid RowDefinitions="Auto,*" RowSpacing="7">
-    <Button Content="{Binding VisibilityCaption}" Command="{Binding ToggleVisibilityCommand}" Classes="small"
-            IsVisible="{Binding ShowVisibilityButton}" HorizontalAlignment="Left" />
-    <Border Grid.Row="1" IsVisible="{Binding ShowFolders}" Classes="folderPane" Width="208">
-      <Grid RowDefinitions="*,Auto,Auto,Auto" RowSpacing="6">
-        <TreeView ItemsSource="{Binding Roots}" SelectedItem="{Binding Selected, Mode=TwoWay}"
-                  AutomationProperties.Name="文件夹目录"
-                  ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-          <TreeView.Styles>
-            <Style Selector="TreeViewItem" x:DataType="vm:LibraryFolderNode">
-              <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
-            </Style>
-          </TreeView.Styles>
-          <TreeView.ItemTemplate>
-            <TreeDataTemplate x:DataType="vm:LibraryFolderNode" ItemsSource="{Binding Children}">
-              <TextBlock Text="{Binding Name}" ToolTip.Tip="{Binding Breadcrumb}" TextTrimming="CharacterEllipsis" />
-            </TreeDataTemplate>
-          </TreeView.ItemTemplate>
-        </TreeView>
-        <CheckBox Grid.Row="1" Content="包含子文件夹" IsChecked="{Binding IncludeDescendants, Mode=TwoWay}" FontSize="11.5" />
-        <WrapPanel Grid.Row="2" IsVisible="{Binding CanManage}" Orientation="Horizontal" ItemSpacing="6" LineSpacing="6">
-          <Button Classes="small" Content="新建" IsEnabled="{Binding CanCreate}" Click="CreateClicked" />
-          <Button Classes="small" Content="重命名" IsEnabled="{Binding CanEdit}" Click="RenameClicked" />
-          <Button Classes="small" Content="回收" IsEnabled="{Binding CanEdit}" Click="RecycleClicked" />
-        </WrapPanel>
-        <TextBlock Grid.Row="3" Text="{Binding Message}" IsVisible="{Binding HasMessage}" Classes="caption"
-                   TextWrapping="Wrap" />
+  <Grid RowDefinitions="Auto,*" RowSpacing="8">
+    <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="9" Margin="2,0,2,0">
+      <Border Grid.RowSpan="2" Width="30" Height="30" CornerRadius="9" Background="{DynamicResource PrimaryContainer}">
+        <c:Icon Data="{StaticResource Icon.folder}" Width="15" Height="15"
+                 Foreground="{DynamicResource OnPrimaryContainer}" />
+      </Border>
+      <TextBlock Grid.Column="1" Text="{Binding FolderSummary}" FontSize="13" FontWeight="SemiBold"
+                 VerticalAlignment="Center" />
+      <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding FolderHint}" Classes="caption" VerticalAlignment="Center" />
+      <StackPanel Grid.RowSpan="2" Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+        <Button Classes="text small" Padding="7,0" Content="{Binding VisibilityCaption}"
+                Command="{Binding ToggleVisibilityCommand}" IsVisible="{Binding ShowVisibilityButton}"
+                ToolTip.Tip="展开或收起目录列表" />
+      </StackPanel>
+    </Grid>
+    <Border Grid.Row="1" IsVisible="{Binding ShowFolders}" Classes="folderPane" Width="252" Padding="10">
+      <Grid RowDefinitions="Auto,*,Auto,Auto,Auto,Auto" RowSpacing="7">
+        <Grid Margin="0,0,0,1">
+          <TextBox Text="{Binding Filter, Mode=TwoWay}" PlaceholderText="筛选目录"
+                   Background="{DynamicResource SurfaceContainer}"
+                   Padding="28,0,26,0" MinHeight="32" FontSize="12" />
+          <c:Icon Data="{StaticResource Icon.search}" Width="13" Height="13"
+                   Foreground="{DynamicResource OnSurfaceMuted}" IsHitTestVisible="False"
+                   HorizontalAlignment="Left" VerticalAlignment="Center" Margin="9,0,0,0" />
+          <Button Classes="icon" Width="24" Height="24" Padding="0" MinHeight="0"
+                  HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,3,0"
+                  Command="{Binding ClearFilterCommand}" IsVisible="{Binding HasFilter}"
+                  ToolTip.Tip="清除目录筛选">
+            <c:Icon Data="{StaticResource Icon.close}" Width="10" Height="10" />
+          </Button>
+        </Grid>
+        <Border Grid.Row="1" Background="{DynamicResource SurfaceContainer}" BorderBrush="{DynamicResource OutlineVariant}"
+                BorderThickness="1" CornerRadius="12" Padding="3">
+          <TreeView x:Name="Folders" ItemsSource="{Binding Roots}" SelectedItem="{Binding Selected, Mode=TwoWay}"
+                    AutomationProperties.Name="文件夹目录"
+                    ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+            <TreeView.Styles>
+              <Style Selector="TreeViewItem" x:DataType="vm:LibraryFolderNode">
+                <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
+                <Setter Property="IsVisible" Value="{Binding IsVisible}" />
+                <Setter Property="MinHeight" Value="32" />
+                <Setter Property="Padding" Value="2,0" />
+                <Setter Property="CornerRadius" Value="10" />
+              </Style>
+              <Style Selector="Border.folderRow">
+                <Setter Property="Padding" Value="6,5" />
+                <Setter Property="CornerRadius" Value="9" />
+              </Style>
+              <Style Selector="Border.folderRow c|Icon">
+                <Setter Property="Foreground" Value="{DynamicResource OnSurfaceMuted}" />
+              </Style>
+              <Style Selector="Border.folderRow.selected c|Icon">
+                <Setter Property="Foreground" Value="{DynamicResource OnPrimaryContainer}" />
+              </Style>
+            </TreeView.Styles>
+            <TreeView.ItemTemplate>
+              <TreeDataTemplate x:DataType="vm:LibraryFolderNode" ItemsSource="{Binding Children}">
+                <Border Classes="folderRow" Classes.selected="{Binding IsSelected}" ToolTip.Tip="{Binding Breadcrumb}">
+                  <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="7">
+                    <CheckBox IsVisible="{Binding IsSelectable}" IsChecked="{Binding IsSelected, Mode=OneWay}"
+                              VerticalAlignment="Center" MinWidth="0" Padding="0,0,2,0"
+                              Click="FolderCheckClicked" AutomationProperties.Name="选择文件夹" />
+                    <c:Icon Grid.Column="1" Data="{StaticResource Icon.folder}" Width="14" Height="14"
+                             VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="2" Text="{Binding Name}" TextTrimming="CharacterEllipsis"
+                               VerticalAlignment="Center" FontSize="12.5" />
+                    <TextBlock Grid.Column="3" Text="{Binding Count}" IsVisible="{Binding HasCount}"
+                               VerticalAlignment="Center" FontSize="11" Margin="0,0,2,0" />
+                  </Grid>
+                </Border>
+              </TreeDataTemplate>
+            </TreeView.ItemTemplate>
+          </TreeView>
+        </Border>
+        <CheckBox Grid.Row="2" Content="包含子文件夹" IsChecked="{Binding IncludeDescendants, Mode=TwoWay}"
+                  FontSize="11.5" ToolTip.Tip="开启后，选择目录时同时筛选其子目录" />
+        <Border Grid.Row="3" IsVisible="{Binding CanManage}" Background="{DynamicResource SurfaceContainer}"
+                CornerRadius="12" Padding="5">
+          <Grid ColumnDefinitions="*,*,*" ColumnSpacing="4">
+            <Button Classes="small" Padding="4,0" HorizontalAlignment="Stretch" IsEnabled="{Binding CanCreate}"
+                    Click="CreateClicked" ToolTip.Tip="在当前目录下新建子文件夹">
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <c:Icon Data="{StaticResource Icon.plus}" Width="13" Height="13" />
+                <TextBlock Text="新建" FontSize="11.5" />
+              </StackPanel>
+            </Button>
+            <Button Grid.Column="1" Classes="small" Padding="4,0" HorizontalAlignment="Stretch"
+                    IsEnabled="{Binding CanEdit}" Click="RenameClicked" ToolTip.Tip="重命名所选目录">
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <c:Icon Data="{StaticResource Icon.edit}" Width="13" Height="13" />
+                <TextBlock Text="重命名" FontSize="11.5" />
+              </StackPanel>
+            </Button>
+            <Button Grid.Column="2" Classes="small" Padding="4,0" HorizontalAlignment="Stretch"
+                    IsEnabled="{Binding CanEdit}" Click="RecycleClicked" ToolTip.Tip="将所选目录移入回收站">
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <c:Icon Data="{StaticResource Icon.trash}" Width="13" Height="13" />
+                <TextBlock Text="回收" FontSize="11.5" />
+              </StackPanel>
+            </Button>
+          </Grid>
+        </Border>
+        <Border Grid.Row="4" IsVisible="{Binding HasMultiSelection}" Background="{DynamicResource PrimaryContainer}"
+                CornerRadius="12" Padding="10,8">
+          <StackPanel Spacing="6">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Text="{Binding SelectionCaption}" Foreground="{DynamicResource OnPrimaryContainer}"
+                         FontWeight="500" FontSize="12" TextWrapping="Wrap" />
+              <Button Grid.Column="1" Classes="textlink" Content="清除" Foreground="{DynamicResource OnPrimaryContainer}"
+                      Click="ClearSelectionClicked" Padding="6,0" MinHeight="24" FontSize="11.5" />
+            </Grid>
+            <Button Classes="small" HorizontalAlignment="Stretch" IsEnabled="{Binding CanBulk}"
+                    Content="批量整理">
+              <Button.Flyout>
+                <MenuFlyout Placement="BottomEdgeAlignedLeft">
+                  <MenuItem Header="移动到…" Click="BulkMoveClicked" />
+                  <MenuItem Header="批量重命名…" Click="BulkRenameClicked" />
+                  <Separator />
+                  <MenuItem Header="移入回收站…" Click="BulkRecycleClicked" />
+                </MenuFlyout>
+              </Button.Flyout>
+            </Button>
+          </StackPanel>
+        </Border>
+        <Border Grid.Row="5" IsVisible="{Binding HasMessage}" Background="{DynamicResource SurfaceHigh}"
+                CornerRadius="10" Padding="9,7">
+          <TextBlock Text="{Binding Message}" Classes="caption" TextWrapping="Wrap" />
+        </Border>
       </Grid>
     </Border>
   </Grid>

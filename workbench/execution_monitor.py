@@ -19,8 +19,9 @@ PHASE_PROGRESS = {
     "submitted": 100,
 }
 MAX_FRAME_BYTES = 600_000
-# Built-in upload confirmation normally waits at most two minutes. Allow
-# ample time for several uploads, platform waits and configured action delays.
+# No-progress budget. Publishing calls activity() when the platform shows real
+# movement, so a large upload may take longer than this limit while it keeps
+# advancing; only a stalled attempt is paused.
 PUBLICATION_BUDGET_SECONDS = 30 * 60
 WATCHDOG_PRE_SUBMIT = "本次投稿已超过 30 分钟，将在下一个提交前安全步骤暂停。请核对该账号的专用 Chrome。"
 WATCHDOG_POST_SUBMIT = "本次投稿已超过 30 分钟，已登记提交意图，正在等待原页面的受理结果。请核对平台记录。"
@@ -87,12 +88,26 @@ class ExecutionMonitor:
             )
             self._event("checking_identity")
 
+    def activity(self, attempt_id=None):
+        """Extend the no-progress budget after an observed platform change."""
+        with self._lock:
+            if self._state["status"] != "running":
+                return False
+            if attempt_id is not None and self._state["attempt_id"] != attempt_id:
+                return False
+            self._publish_deadline = self._clock() + PUBLICATION_BUDGET_SECONDS
+            self._state["watchdog_message"] = ""
+            return True
+
     def stage(self, attempt_id, phase):
         with self._lock:
             if self._state["status"] != "running" or self._state["attempt_id"] != attempt_id:
                 return
             if phase in {"submitting", "submitted"}:
                 self._submitted_intent = True
+            if phase != self._state["phase"]:
+                self._publish_deadline = self._clock() + PUBLICATION_BUDGET_SECONDS
+                self._state["watchdog_message"] = ""
             self._state.update(phase=phase, progress=PHASE_PROGRESS.get(phase, self._state["progress"]))
             self._event(phase)
 

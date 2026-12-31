@@ -17,15 +17,17 @@
 <button data-testid="publish-submit">发布</button>
 </section>
 <div id="music-dialog" role="dialog" data-testid="music-dialog" aria-label="选择音乐" hidden>
-<button role="tab" aria-selected="true">推荐</button><button role="tab" aria-selected="false">卡点</button><button role="tab" aria-selected="false">空分类</button>
+<button role="tab" aria-selected="true">推荐</button><button role="tab" aria-selected="false">热门榜</button><button role="tab" aria-selected="false">收藏</button><button role="tab" aria-selected="false">飙升榜</button><button role="tab" aria-selected="false">原创榜</button><button role="tab" aria-selected="false">卡点</button><button role="tab" aria-selected="false">空分类</button>
+<button class="dropdown-trigger" id="category-more" aria-label="更多分类">v</button>
+<div id="category-menu" hidden><div class="menu-item">卡点</div><div class="menu-item">纯音乐</div><div class="menu-item">旅行</div><div class="menu-item">DJ</div><div class="menu-item">搞笑</div><div class="menu-item">流行</div><div class="menu-item">伤感</div></div>
 <input type="search" placeholder="搜索音乐">
-<div id="tracks"></div>
+<div id="tracks" style="height:180px;overflow:auto"></div>
 </div>
 </main>
 <script>
 const scenario=location.pathname.split('/')[1],video=new URL(location.href).searchParams.get('default-tab')==='1';
 const $=q=>document.querySelector(q);
-const state={kind:video?'video':'image',files:[],category:'推荐',music:'',caption:'',title:'',when:'immediate',at:'',clicks:0};
+const state={kind:video?'video':'image',files:[],category:'推荐',music:'',caption:'',title:'',when:'immediate',at:'',clicks:0,menu:0};
 state.shortTitleFocus = 0;
 $('[data-testid=platform-title]').addEventListener('focus', () => state.shortTitleFocus++);
 if(video){$('#upload').accept='video/mp4';$('#upload').removeAttribute('multiple');$('#upload').setAttribute('aria-label','上传视频');}
@@ -34,12 +36,27 @@ if(scenario==='wrong-identity'){$('#own-profile').href='https://www.douyin.com/u
 if(scenario==='stale-toast'){const el=document.createElement('div');el.role='status';el.textContent='发布成功';document.body.append(el);}
 $('#upload').onchange=()=>{state.files=[...$('#upload').files].map(file=>file.name);$('#editor').hidden=false;if(video){$('#video-completion').hidden=false;}else{$('#image-completion').hidden=false;$('#image-completion').textContent=`已添加${state.files.length}张图片`;}};
 function tracks(){
-  const name=state.category==='卡点'?'Fixture Beat':'Fixture Recommendation';
-  $('#tracks').innerHTML=(scenario==='missing-music'||state.category==='空分类')?'':`<div class="music-item" data-testid="music-track"><h3 data-testid="music-title">${name}</h3><button>使用</button></div>`;
-  const use=$('#tracks button');if(use)use.onclick=()=>{state.music=name;$('#music-dialog').hidden=true;$('[data-testid=selected-music]').textContent=scenario==='wrong-music'?'Different Track':name;};
+  const many=scenario==='music-list';
+  const names=state.category==='卡点'
+    ?(many?Array.from({length:8},(_,index)=>'Fixture Beat '+(index+1)):['Fixture Beat'])
+    :(many?Array.from({length:8},(_,index)=>'Fixture Recommendation '+(index+1)):['Fixture Recommendation']);
+  const empty=scenario==='missing-music'||state.category==='空分类';
+  $('#tracks').innerHTML=empty?'':names.map(name=>`<div class="music-item" data-testid="music-track"><h3 data-testid="music-title">${name}</h3><button>使用</button></div>`).join('');
+  for(const row of document.querySelectorAll('#tracks [data-testid=music-track]')){
+    const name=row.querySelector('[data-testid=music-title]').textContent;
+    row.querySelector('button').onclick=()=>{state.music=name;$('#music-dialog').hidden=true;$('[data-testid=selected-music]').textContent=scenario==='wrong-music'?'Different Track':name;};
+  }
 }
-$('[data-testid=music-open]').onclick=()=>{$('#music-dialog').hidden=false;tracks();};
-for(const tab of document.querySelectorAll('[role=tab]'))tab.onclick=()=>{state.category=tab.textContent;for(const other of document.querySelectorAll('[role=tab]'))other.setAttribute('aria-selected',String(other===tab));tracks();};
+state.scrolls=0;
+$('#tracks').addEventListener('wheel',()=>state.scrolls++);
+$('#tracks').addEventListener('scroll',()=>state.scrolls++);
+function markTab(){
+  for(const tab of document.querySelectorAll('[role=tab]'))tab.setAttribute('aria-selected',String(tab.textContent===state.category));
+}
+$('[data-testid=music-open]').onclick=()=>{$('#music-dialog').hidden=false;$('#category-menu').hidden=true;tracks();};
+for(const tab of document.querySelectorAll('[role=tab]'))tab.onclick=()=>{state.category=tab.textContent;markTab();tracks();};
+$('#category-more').onclick=()=>{state.menu++;$('#category-menu').hidden=false;};
+for(const item of document.querySelectorAll('#category-menu .menu-item'))item.onclick=()=>{state.category=item.textContent;$('#category-menu').hidden=true;markTab();tracks();};
 for(const radio of document.querySelectorAll('[name=when]'))radio.onchange=()=>{state.when=radio.value;$('#date-field').hidden=radio.value!=='scheduled';};
 $('[data-testid=publish-submit]').onclick=async()=>{
  state.caption=$('[data-testid=caption]').innerText;state.title=$('[data-testid=platform-title]').value;state.at=$('[data-testid=publish-datetime]').value;state.clicks++;

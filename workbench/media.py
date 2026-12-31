@@ -17,7 +17,7 @@ import zlib
 from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import datetime, timezone
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from uuid import uuid4
 
 from workbench.content_text import asset_source_reference, normalize_tags, parse_filename, snapshot_titles, work_title
@@ -38,7 +38,6 @@ MEDIA_MIME_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/
 MAX_UPLOAD = 250 * 1024 * 1024
 MAX_FILES = 500
 MAX_STAGING = 500 * 1024 * 1024
-MAX_EXPORT = 500 * 1024 * 1024
 PREVIEW_TTL = 24 * 60 * 60
 
 
@@ -192,6 +191,10 @@ def _decoded_image_metadata(body):
 
 
 def _decoded_video_metadata(body, extension):
+    return _decoded_video_metadata_stream(io.BytesIO(body), extension)
+
+
+def _decoded_video_metadata_stream(source, extension):
     def metadata(frame, stream, container, time_base):
         duration = float(stream.duration * stream.time_base) if stream.duration is not None and stream.time_base else None
         if duration is None and container.duration is not None:
@@ -205,7 +208,7 @@ def _decoded_video_metadata(body, extension):
                 "duration_seconds": duration, "frame_rate": rate, "container_format": container.format.name,
                 "validation": "decoded_first_frame"}
 
-    return _read_video_frame(io.BytesIO(body), extension, metadata)
+    return _read_video_frame(source, extension, metadata)
 
 
 def video_thumbnail(source, extension, bound):
@@ -291,9 +294,9 @@ def _zip_member_path(member):
     return safe_member_name(name), warning
 
 
-def _zip_file_entries(archive):
+def _zip_file_entries(archive, *, bounded=True):
     members = archive.infolist()
-    if sum(not member.is_dir() for member in members) > MAX_FILES:
+    if bounded and sum(not member.is_dir() for member in members) > MAX_FILES:
         raise ValueError("一个压缩包最多包含 500 个文件")
     entries = []
     for member in members:
@@ -323,11 +326,12 @@ def _zip_file_entries(archive):
         yield member, name, warning, original
 
 
-def _prepare_media(name, body):
+def _prepare_media(name, body, *, limit=MAX_UPLOAD):
     """Return the bytes used for preview, posting and receipts, and their metadata."""
     declared_extension = safe_member_name(name).suffix.lower()
-    if not isinstance(body, bytes) or not body or len(body) > MAX_UPLOAD:
-        raise ValueError(f"文件为空或超过 250 MB，请检查 {PurePosixPath(name).name}")
+    if not isinstance(body, bytes) or not body or limit is not None and len(body) > limit:
+        detail = "文件为空" if limit is None else "文件为空或超过 250 MB"
+        raise ValueError(f"{detail}，请检查 {PurePosixPath(name).name}")
     extension = _detected_extension(name, body)
     if extension not in IMAGE_EXTENSIONS | VIDEO_EXTENSIONS:
         raise ValueError("请使用支持的图片或视频文件")
@@ -443,6 +447,98 @@ def validate_media(name, body):
     return _prepare_media(name, body)[1]
 
 
+def _upload_is_path(body):
+    return isinstance(body, (str, os.PathLike))
+
+
+def _upload_head(body, size=64 * 1024):
+    if isinstance(body, bytes):
+        return body[:size]
+    if not _upload_is_path(body):
+        raise ValueError("每批素材格式有误")
+    with Path(body).open("rb") as source:
+        return source.read(size)
+
+
+def _upload_size(body):
+    if isinstance(body, bytes):
+        return len(body)
+    if _upload_is_path(body):
+        return Path(body).stat().st_size
+    raise ValueError("每批素材格式有误")
+
+
+def _copy_and_hash(source, target, *, on_progress=None, should_cancel=None):
+    """Copy one local file into staging without loading it into memory."""
+    digest = hashlib.sha256()
+    size = 0
+    with Path(source).open("rb") as incoming, target.open("xb") as outgoing:
+        while block := incoming.read(1024 * 1024):
+            if should_cancel is not None and should_cancel():
+                raise ValueError("导入已取消")
+            outgoing.write(block)
+            digest.update(block)
+            size += len(block)
+            if on_progress is not None:
+                on_progress(len(block))
+    return size, digest.hexdigest()
+
+
+def _prepare_video_path(name, path):
+    """Validate one local video without loading the whole file into memory."""
+    declared_extension = safe_member_name(name).suffix.lower()
+    path = Path(path)
+    size = path.stat().st_size
+    if size <= 0:
+        raise ValueError(f"文件为空或超过 250 MB，请检查 {PurePosixPath(name).name}")
+    head = _upload_head(path, 1024 * 1024)
+    extension = _detected_extension(name, head)
+    if extension not in VIDEO_EXTENSIONS:
+        raise ValueError("请使用支持的图片或视频文件")
+    warnings = []
+    container_brands = []
+    if extension in {".mp4", ".mov", ".m4v"}:
+        offset, boxes, brands = 0, set(), b""
+        with path.open("rb") as stream:
+            while offset + 8 <= size:
+                stream.seek(offset)
+                header = stream.read(16)
+                if len(header) < 8:
+                    break
+                box_size = int.from_bytes(header[:4], "big")
+                box = header[4:8]
+                header_size = 8
+                if box_size == 1:
+                    if len(header) < 16:
+                        break
+                    box_size = int.from_bytes(header[8:16], "big")
+                    header_size = 16
+                elif box_size == 0:
+                    box_size = size - offset
+                if box_size < header_size or offset + box_size > size:
+                    break
+                boxes.add(box)
+                if box == b"ftyp":
+                    stream.seek(offset + header_size)
+                    brands = stream.read(min(box_size - header_size, 64))
+                offset += box_size
+        valid = offset == size and {b"moov", b"mdat"}.issubset(boxes) and (bool(_ftyp_brands(brands)) or extension == ".mov")
+        container_brands = [brand.decode("ascii", errors="replace") for brand in _ftyp_brands(brands)]
+    else:
+        valid = head.startswith(b"\x1aE\xdf\xa3") and b"webm" in head[:4096] and b"\x18\x53\x80\x67" in head
+    if not valid:
+        raise ValueError(f"无法识别素材或文件已损坏：{PurePosixPath(name).name}；请检查扩展名和原文件")
+    if declared_extension != extension:
+        warnings.append(f"文件扩展名与实际格式不符，已按 {extension[1:].upper()} 识别，原文件名保留。")
+    result = {"kind": "video", "validation": "decoded_first_frame", "detected_extension": extension,
+              "detected_format": extension[1:], "format_warnings": warnings, "mime": MEDIA_MIME_TYPES[extension]}
+    if container_brands:
+        result["container_brands"] = container_brands
+    with path.open("rb") as stream:
+        result.update(_decoded_video_metadata_stream(stream, extension))
+    return result
+
+
 def recover_interrupted_imports(store, process_alive):
     staging = checked_path(store.directory / "staging", store.directory)
     if not staging.exists():
@@ -540,8 +636,9 @@ class Media:
         return {"id": asset_id, "name": original.name, "file": filename,
                 "url": "/media/" + filename, "size": len(body), **metadata}
 
-    def _unpack(self, uploads, origins, directory, staged_bytes, resolve_folders):
-        if not isinstance(uploads, list) or len(uploads) > MAX_FILES:
+    def _unpack(self, uploads, origins, directory, staged_bytes, resolve_folders, *, bounded=True,
+                progress=None, should_cancel=None):
+        if not isinstance(uploads, list) or bounded and len(uploads) > MAX_FILES:
             raise ValueError("每批最多选择 500 个文件")
         files, sources, issues = [], [], []
         total = 0
@@ -560,11 +657,14 @@ class Media:
                 origins_by_reference.setdefault(str(reference).casefold(), set()).add(origins[i].casefold())
         seen_origins = set()
         for i, (name, body) in enumerate(uploads):
+            if should_cancel is not None and should_cancel():
+                raise ValueError("导入已取消")
             path = safe_member_name(name)
-            if not isinstance(body, bytes) or len(body) + upload_bytes > MAX_UPLOAD:
+            size = _upload_size(body)
+            if bounded and size + upload_bytes > MAX_UPLOAD:
                 raise ValueError("每批素材大小请控制在 250 MB 以内")
-            upload_bytes += len(body)
-            is_archive = _detected_extension(name, body) == ".zip"
+            upload_bytes += size
+            is_archive = _detected_extension(name, _upload_head(body)) == ".zip"
             origin = origins[i] if origins else ""
             reference = portable_paths[i]
             if origin and len(origins_by_reference[str(reference).casefold()]) > 1:
@@ -639,16 +739,36 @@ class Media:
 
         def add_file(source, label, name, body, filename_warning=None, archive_category=None, original_member=None):
             nonlocal prepared_bytes
+            if should_cancel is not None and should_cancel():
+                raise ValueError("导入已取消")
+            source_path = Path(body) if _upload_is_path(body) else None
+            raw = None
+            head = b""
             try:
-                body, details = _prepare_media(original_member or name, body)
-            except ValueError as error:
-                extension = _detected_extension(name, body)
+                if source_path is not None:
+                    head = _upload_head(source_path, 1024 * 1024)
+                    if _detected_extension(original_member or name, head) in VIDEO_EXTENSIONS:
+                        details = _prepare_video_path(original_member or name, source_path)
+                        size = source_path.stat().st_size
+                    else:
+                        raw = source_path.read_bytes()
+                        raw, details = _prepare_media(original_member or name, raw, limit=None)
+                        size = len(raw)
+                else:
+                    head = body
+                    raw, details = _prepare_media(original_member or name, body, limit=None if not bounded else MAX_UPLOAD)
+                    size = len(raw)
+            except (ValueError, OSError) as error:
+                try:
+                    extension = _detected_extension(name, head or _upload_head(body))
+                except (OSError, ValueError):
+                    extension = PurePosixPath(name).suffix.lower()
                 issues.append({"source": source, "source_name": label, "source_path": name,
                                "code": "unsupported_file" if isinstance(error, UnsupportedMediaFormat) or extension not in IMAGE_EXTENSIONS | VIDEO_EXTENSIONS else "invalid_media",
                                "message": str(error)})
                 return
-            prepared_bytes += len(body)
-            if prepared_bytes + staged_bytes > MAX_STAGING:
+            prepared_bytes += size
+            if bounded and prepared_bytes + staged_bytes > MAX_STAGING:
                 raise ValueError("暂存区已达到 500 MB，请确认或取消已有导入预览后分批导入。")
             if filename_warning:
                 details["format_warnings"].append(filename_warning)
@@ -664,10 +784,20 @@ class Media:
                 provenance["source_category"] = logical_parent
             file_id = uuid4().hex
             filename = file_id + details["detected_extension"]
-            (directory / filename).write_bytes(body)
+            target = directory / filename
+            if source_path is not None and details.get("kind") == "video":
+                size, digest = _copy_and_hash(
+                    source_path, target,
+                    on_progress=(lambda count: progress(0, count)) if progress is not None else None,
+                    should_cancel=should_cancel)
+            else:
+                target.write_bytes(raw)
+                digest = hashlib.sha256(raw).hexdigest()
             files.append({"source": source, "source_label": label, "archive_category": archive_category, "source_relative_path": name,
-                          **provenance, "id": file_id, "file": filename, "size": len(body),
-                          "sha256": hashlib.sha256(body).hexdigest(), "name": name, "details": details})
+                          **provenance, "id": file_id, "file": filename, "size": size,
+                          "sha256": digest, "name": name, "details": details})
+            if progress is not None:
+                progress(1, 0)
 
         for upload_index, upload_path, body, is_archive, local_origin, portable_origin, logical_parent, source_id in entries:
             archive_source = nested_sources.get(upload_index) or (source_id if is_archive and not logical_parent else None)
@@ -689,7 +819,8 @@ class Media:
                 sources.append({"id": upload_index, "index": upload_index, "name": upload_path.name, "label": label,
                                 "kind": "zip", "category_path": archive_category})
                 try:
-                    with zipfile.ZipFile(io.BytesIO(body)) as archive:
+                    archive_source = io.BytesIO(body) if isinstance(body, bytes) else body
+                    with zipfile.ZipFile(archive_source) as archive:
                         before = len(files) + len(issues)
                         members = set(archive.namelist())
                         if "[Content_Types].xml" in members and (members.intersection(
@@ -701,19 +832,29 @@ class Media:
                             issues.append({"source": upload_index, "source_name": label, "source_path": upload_path.name,
                                            "code": "unsupported_file", "message": "这是封装成文档的文件。请将所需图片单独导入。"})
                             continue
-                        for member, path, filename_warning, original_member in _zip_file_entries(archive):
-                            total += member.file_size
-                            if total > MAX_UPLOAD:
-                                raise ValueError("解压后的素材总大小请控制在 250 MB 以内")
-                            if len(files) + len(issues) >= MAX_FILES:
-                                raise ValueError("每批最多导入 500 个文件")
+                        for member, path, filename_warning, original_member in _zip_file_entries(archive, bounded=bounded):
+                            if should_cancel is not None and should_cancel():
+                                raise ValueError("导入已取消")
+                            if bounded:
+                                total += member.file_size
+                                if total > MAX_UPLOAD:
+                                    raise ValueError("解压后的素材总大小请控制在 250 MB 以内")
+                                if len(files) + len(issues) >= MAX_FILES:
+                                    raise ValueError("每批最多导入 500 个文件")
+                            temporary_member = directory / (uuid4().hex + ".member")
                             try:
-                                extracted = archive.read(member)
+                                with archive.open(member) as source, temporary_member.open("xb") as output:
+                                    while block := source.read(1024 * 1024):
+                                        if should_cancel is not None and should_cancel():
+                                            raise ValueError("导入已取消")
+                                        output.write(block)
+                                add_file(upload_index, label, str(path), temporary_member,
+                                         filename_warning, archive_category, original_member)
                             except (zipfile.BadZipFile, RuntimeError, NotImplementedError):
                                 issues.append({"source": upload_index, "source_name": label, "source_path": str(path),
                                                "code": "archive_member_unreadable", "message": "该文件无法从压缩包读取，请检查压缩或加密方式后重新导入。"})
-                                continue
-                            add_file(upload_index, label, str(path), extracted, filename_warning, archive_category, original_member)
+                            finally:
+                                temporary_member.unlink(missing_ok=True)
                         if before == len(files) + len(issues):
                             issues.append({"source": upload_index, "source_name": label, "source_path": upload_path.name,
                                            "code": "archive_empty", "message": "压缩包中没有可导入的素材文件。"})
@@ -723,10 +864,11 @@ class Media:
             else:
                 if not any(source["id"] == -1 for source in sources):
                     sources.append({"id": -1, "index": None, "name": "本机文件", "label": "本机文件", "kind": "file"})
-                total += len(body)
+                if bounded:
+                    total += _upload_size(body)
                 label = upload_path.parts[0] if len(upload_path.parts) > 1 else "本机文件"
                 add_file(-1, label, str(upload_path), body)
-            if total > MAX_UPLOAD or len(files) + len(issues) > MAX_FILES:
+            if bounded and (total > MAX_UPLOAD or len(files) + len(issues) > MAX_FILES):
                 raise ValueError("每批最多导入 500 个文件，总大小不超过 250 MB")
         if not files and not issues:
             raise ValueError("没有找到支持的图片或视频，请选择素材文件夹或 ZIP")
@@ -822,8 +964,9 @@ class Media:
                 "original_name": files[0]["name"] if single else PurePosixPath(source_names[0]).parent.name,
                 "source_names": source_names, "parsed": combined, "warnings": warnings}
 
-    def preview_import(self, uploads, grouping="folder", *, origins=None, resolve_folders=None):
-        """Stage a bounded import; editable groups reference opaque file IDs.
+    def preview_import(self, uploads, grouping="folder", *, origins=None, resolve_folders=None, bounded=True,
+                       progress=None, should_cancel=None):
+        """Stage an import; editable groups reference opaque file IDs.
 
         The preview survives a server restart for 24 hours. No permanent media
         exists until commit. A group can omit files, but cannot repeat a file or
@@ -841,7 +984,9 @@ class Media:
             directory.mkdir()
             groups, metadata = {}, []
             try:
-                files, sources, issues, folder_roots = self._unpack(uploads, origins, directory, staged_bytes, resolve_folders)
+                files, sources, issues, folder_roots = self._unpack(
+                    uploads, origins, directory, staged_bytes, resolve_folders, bounded=bounded,
+                    progress=progress, should_cancel=should_cancel)
                 for index, item in enumerate(files):
                     source, name = item["source"], item["name"]
                     path = PurePosixPath(name)
@@ -990,20 +1135,30 @@ class Media:
             raise ValueError("暂存的素材已改变，请重新导入。")
         asset_id = uuid4().hex
         name = asset_id + extension
-        digest = hashlib.sha256()
         prepared = getattr(self.local, "prepared", None)
         target = self.directory / name
         staged = target if prepared is None else directory / ("prepared-" + name)
-        with source.open("rb") as incoming, staged.open("xb") as outgoing:
+        try:
+            # Staging and media live on the same volume. Keep one inode and let
+            # the preview cleanup remove only its own hard link, so a large
+            # video is not copied and hashed a second time during commit.
+            os.link(source, staged)
             if prepared is None:
                 self.local.created.append(name)
             else:
                 prepared.append((staged, target))
-            while block := incoming.read(1024 * 1024):
-                outgoing.write(block)
-                digest.update(block)
-        if digest.hexdigest() != item["sha256"]:
-            raise ValueError("暂存的素材已改变，请重新导入。")
+        except OSError:
+            digest = hashlib.sha256()
+            with source.open("rb") as incoming, staged.open("xb") as outgoing:
+                if prepared is None:
+                    self.local.created.append(name)
+                else:
+                    prepared.append((staged, target))
+                while block := incoming.read(1024 * 1024):
+                    outgoing.write(block)
+                    digest.update(block)
+            if digest.hexdigest() != item["sha256"]:
+                raise ValueError("暂存的素材已改变，请重新导入。")
         fields = ("kind", "mime", "validation", "detected_extension", "detected_format", "source_format",
                   "format_warnings", "width", "height", "container_brands", "size", "duration_seconds",
                   "codec", "frame_rate", "container_format")
@@ -1014,8 +1169,8 @@ class Media:
         with self.lock, self.transaction():
             manifest = self._manifest(preview_id)
             groups = manifest["groups"] if groups is None else groups
-            if not isinstance(groups, list) or not groups or len(groups) > MAX_FILES:
-                raise ValueError("至少保留一组作品，最多 500 组")
+            if not isinstance(groups, list) or not groups:
+                raise ValueError("至少保留一组作品")
             files = {item["id"]: item for item in manifest["files"]}
             selected = set()
             drafts = []
@@ -1202,8 +1357,6 @@ class Media:
         identify every omission. No output silently claims the absent evidence.
         """
         receipts, evidence, missing, pending = self._export_evidence(state, receipt_ids)
-        if sum(path.stat().st_size for files in evidence.values() for _, path in files) > MAX_EXPORT:
-            raise ValueError("所选回执证据超过 500 MB，请减少本次导出数量")
         if missing and not allow_missing:
             descriptions = "；".join(f"{item['title']}：{item['file'] or item['reason']}" for item in missing[:5])
             raise ValueError(f"回执有 {len(missing)} 项证据缺失，请先补齐，或明确选择附缺项清单导出。{descriptions}")

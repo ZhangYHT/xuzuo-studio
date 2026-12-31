@@ -55,6 +55,7 @@ internal sealed partial class BatchEditViewModel : ObservableObject
     public string[] BodyModes { get; } = ["保持正文", "替换正文", "清空正文"];
     public string[] TagsModes { get; } = ["保持话题", "替换话题", "清空话题", "追加话题", "移除话题"];
     public string[] MusicModes { get; } = ["保持音乐分类", "设置音乐分类", "恢复卡点"];
+    public string[] MusicCategories { get; } = MusicCatalog.With("卡点");
     public string[] PublicationModes { get; } = ["保持公开日期", "立即发布", "抖音定时发布"];
     public string[] GenerationModes { get; } = ["按模板生成", "从候选标题分配"];
     public bool HasBodyValue => BodyMode == 1;

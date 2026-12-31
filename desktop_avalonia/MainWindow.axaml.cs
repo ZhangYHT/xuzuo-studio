@@ -175,7 +175,7 @@ public sealed partial class MainWindow : Window
             });
             return await Task.Run(() => folders.Select(folder => folder.TryGetLocalPath())
                 .Where(path => path is not null).SelectMany(path => FilesIn(path!)).DistinctBy(file => file.Path)
-                .Take(501).ToArray());
+                .ToArray());
         }
 
         bool newWork = source == "new-work";

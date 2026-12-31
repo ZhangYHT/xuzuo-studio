@@ -98,8 +98,9 @@
                    PlaceholderText="#话题一 #话题二" AutomationProperties.Name="话题" />
           <ComboBox ItemsSource="{Binding MusicModes}" SelectedIndex="{Binding MusicMode, Mode=TwoWay}" HorizontalAlignment="Stretch"
                     AutomationProperties.Name="音乐分类操作" />
-          <TextBox IsVisible="{Binding HasMusicValue}" Text="{Binding MusicCategory, Mode=TwoWay}"
-                   PlaceholderText="输入音乐分类" AutomationProperties.Name="音乐分类" />
+          <ComboBox IsVisible="{Binding HasMusicValue}" ItemsSource="{Binding MusicCategories}"
+                    SelectedItem="{Binding MusicCategory, Mode=TwoWay}" HorizontalAlignment="Stretch"
+                    PlaceholderText="选择音乐分类" AutomationProperties.Name="音乐分类" />
           <ComboBox ItemsSource="{Binding PublicationModes}" SelectedIndex="{Binding DateMode, Mode=TwoWay}" HorizontalAlignment="Stretch"
                     AutomationProperties.Name="公开日期操作" />
           <CalendarDatePicker IsVisible="{Binding Scheduled}" SelectedDate="{Binding SelectedDay, Mode=TwoWay}"

@@ -1,33 +1,31 @@
-using System.Net;
-using System.Net.Http.Headers;
-
 namespace Xuzuo.Desktop;
 
 internal sealed record UploadFile(string Path, string Name);
 
+internal sealed record ImportReadProgress(bool Active, int Files, int TotalFiles, long Bytes, long TotalBytes, bool Cancelled);
+
 internal sealed partial class WorkspaceClient
 {
-    public async Task<ImportPreview> PreviewImportAsync(IReadOnlyList<UploadFile> files, string key)
+    public async Task<ImportPreview> PreviewImportAsync(IReadOnlyList<UploadFile> files, string key,
+        CancellationToken cancellation = default)
     {
-        string token = await GetWorkspaceTokenAsync();
-        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(http.BaseAddress!, "/api/v2/imports"));
-        using var multipart = new MultipartFormDataContent();
-        request.Content = multipart;
-        request.Headers.Add("X-Workspace-Token", token);
-        request.Headers.Add("X-Import-Key", key);
-        foreach (var file in files)
-        {
-            var part = new StreamContent(File.OpenRead(file.Path));
-            multipart.Add(part);
-            part.Headers.ContentDisposition = new ContentDispositionHeaderValue("form-data") { Name = "files", FileNameStar = file.Name };
-            part.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
-            part.Headers.Add("X-Source-Path", Uri.EscapeDataString(file.Path.Replace('\\', '/')));
-        }
+        // The desktop and local service share this machine. Send source paths instead of
+        // buffering the whole selection as a multipart upload, so large videos have no
+        // fixed 250 MB transport cap or a fixed three-minute upload timeout.
+        var payload = new { Files = files.Select(file => new { file.Path, file.Name }).ToArray() };
+        return await WriteAsync<ImportPreview>(HttpMethod.Post, "/api/v2/imports/local", payload,
+            cancellation, Timeout.InfiniteTimeSpan);
+    }
 
-        using var uploadHttp = CreateClient(http.BaseAddress!, TimeSpan.FromMinutes(3));
-        using var response = await uploadHttp.SendAsync(request);
-        if (response.StatusCode == HttpStatusCode.Forbidden)
-            workspaceToken = null;
-        return await ReadAsync<ImportPreview>(response, CancellationToken.None);
+    public async Task<ImportReadProgress> GetImportProgressAsync(string key, CancellationToken cancellation = default)
+    {
+        return await GetAsync<ImportReadProgress>("/api/v2/imports/local/progress?key=" + Uri.EscapeDataString(key),
+            cancellation);
+    }
+
+    public async Task<ActionResult> CancelImportAsync(string key, CancellationToken cancellation = default)
+    {
+        return await WriteAsync<ActionResult>(HttpMethod.Post, "/api/v2/imports/local/cancel",
+            new { Key = key }, cancellation);
     }
 }

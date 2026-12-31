@@ -188,11 +188,15 @@ def open_generation(directory, initialize, *, before_publish=None):
     info = inspect_workspace(directory)
     if info and info["version"] == SCHEMA:
         initialize(info["path"])
+        if info["id"]:
+            _prune_generations(checked_path(directory / GENERATIONS, directory), info["path"].parent.name)
         return info["id"]
     with _upgrade_lock(directory):
         info = inspect_workspace(directory)
         if info and info["version"] == SCHEMA:
             initialize(info["path"])
+            if info["id"]:
+                _prune_generations(checked_path(directory / GENERATIONS, directory), info["path"].parent.name)
             return info["id"]
         identity = (info or {}).get("id") or uuid4().hex
         generations = checked_path(directory / GENERATIONS, directory)
@@ -225,12 +229,33 @@ def open_generation(directory, initialize, *, before_publish=None):
             _write_json(directory / ENTRY, {"format": "xuzuo-generation-1", "generation": generation.name, "id": identity})
             published = True
             _write_json(generations / "workspace-id", {"id": identity})
+            _prune_generations(generations, generation.name)
             return identity
         finally:
             if observer:
                 observer.close()
             if not published:
                 shutil.rmtree(generation)
+
+
+def _prune_generations(generations, current, keep=2):
+    """Retain the active generation and one rollback generation."""
+    candidates = []
+    try:
+        for path in generations.iterdir():
+            if path.is_dir() and not path.is_symlink() and ID.fullmatch(path.name):
+                candidates.append(path)
+    except OSError:
+        return
+    candidates.sort(key=lambda path: path.stat().st_mtime_ns, reverse=True)
+    retained = {current, *(path.name for path in candidates[:keep])}
+    for path in candidates:
+        if path.name in retained:
+            continue
+        try:
+            shutil.rmtree(path)
+        except OSError:
+            pass
 
 
 def rollback_report(directory):

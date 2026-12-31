@@ -186,7 +186,7 @@ class PublicationQueueTests(unittest.TestCase):
 
     def get(self, path, expected=200):
         with closing(HTTPConnection("127.0.0.1", self.server.server_port, timeout=10)) as connection:
-            connection.request("GET", path)
+            connection.request("GET", path, headers={"X-Workspace-Token": self.server.workspace_token})
             response = connection.getresponse()
             result = json.loads(response.read())
         self.assertEqual(response.status, expected, result)
@@ -358,7 +358,8 @@ class PublicationQueueTests(unittest.TestCase):
     def test_onboarding_routes_using_only_visible_queue_and_accepted_records(self):
         def destinations():
             with closing(HTTPConnection("127.0.0.1", self.server.server_port, timeout=10)) as connection:
-                connection.request("GET", "/api/v4/onboarding")
+                connection.request("GET", "/api/v4/onboarding", headers={
+                    "X-Workspace-Token": self.server.workspace_token})
                 response = connection.getresponse()
                 self.assertEqual(response.status, 200)
                 result = json.loads(response.read())
@@ -1237,7 +1238,8 @@ class PublicationQueueTests(unittest.TestCase):
         current = datetime(2031, 2, 4, 23, 11, tzinfo=LOCAL_TIMEZONE)
         self.store.clock = lambda: current
         with closing(HTTPConnection("127.0.0.1", self.server.server_port, timeout=10)) as connection:
-            connection.request("GET", "/api/v4/publication-window")
+            connection.request("GET", "/api/v4/publication-window", headers={
+                "X-Workspace-Token": self.server.workspace_token})
             response = connection.getresponse()
             self.assertEqual(response.status, 200)
             bounds = json.loads(response.read())

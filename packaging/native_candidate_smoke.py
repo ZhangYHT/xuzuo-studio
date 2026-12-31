@@ -13,7 +13,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 import time
 from unittest.mock import patch
-from urllib.request import ProxyHandler, build_opener
+from urllib.request import ProxyHandler, Request, build_opener
 from uuid import uuid4
 from xml.etree import ElementTree
 
@@ -165,11 +165,13 @@ def upgrade_smoke(bundle, fixture, temporary):
         if signal.exists() or process.poll() is not None:
             raise RuntimeError("The frozen launcher did not receive native window readiness")
         opener = build_opener(ProxyHandler({}))
-        with opener.open(first["url"] + "/api/v4/overview", timeout=5) as response:
+        token = (data / ".runtime" / "workspace-token").read_text(encoding="utf-8").strip()
+        auth = {"X-Workspace-Token": token}
+        with opener.open(Request(first["url"] + "/api/v4/overview", headers=auth), timeout=5) as response:
             overview = json.load(response)
         if (overview["accounts"], overview["works"]) != (1, 1):
             raise RuntimeError("Frozen native service did not read the generated account and draft")
-        with opener.open(first["url"] + "/api/v4/workspace-changes", timeout=5) as response:
+        with opener.open(Request(first["url"] + "/api/v4/workspace-changes", headers=auth), timeout=5) as response:
             if json.load(response)["dispatch_mode"] != "isolated":
                 raise RuntimeError("Frozen candidate did not enforce the isolated worker mode")
         subprocess.run(stop, check=True, timeout=20, **options)

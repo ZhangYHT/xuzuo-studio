@@ -14,6 +14,7 @@ from workbench.account_login import OwnedBrowserIdentityProbe
 from workbench.douyin import DouyinPublisher
 from workbench.douyin_identity import CURRENT_USER_SCRIPT, read_current_account_identity
 from workbench.publisher_types import PublicationPaused
+from tests import driver_fixture
 
 
 USER = {"sec_uid": "fixture_public_uid", "nickname": "接口虚构账号",
@@ -144,7 +145,7 @@ class CurrentUserIdentityTests(unittest.TestCase):
 
     def test_ambiguous_tab_cannot_be_hidden_by_an_authenticated_tab(self):
         pages = [creator_page(), creator_page([USER, {**USER, "sec_uid": "other_fixture_uid"}])]
-        with patch("playwright.sync_api.sync_playwright") as playwright:
+        with patch(f"{driver_fixture.SYNC_API}.sync_playwright") as playwright:
             browser = playwright.return_value.__enter__.return_value.chromium.connect_over_cdp.return_value
             browser.contexts = [Mock(pages=pages)]
             result = OwnedBrowserIdentityProbe().inspect("http://127.0.0.1:9222")
@@ -152,7 +153,7 @@ class CurrentUserIdentityTests(unittest.TestCase):
         self.assertTrue(result["identity_ambiguous"])
 
     def test_matching_tabs_remain_compatible(self):
-        with patch("playwright.sync_api.sync_playwright") as playwright:
+        with patch(f"{driver_fixture.SYNC_API}.sync_playwright") as playwright:
             browser = playwright.return_value.__enter__.return_value.chromium.connect_over_cdp.return_value
             browser.contexts = [Mock(pages=[creator_page(), creator_page()])]
             result = OwnedBrowserIdentityProbe().inspect("http://127.0.0.1:9222")

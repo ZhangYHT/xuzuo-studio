@@ -17,6 +17,7 @@ from urllib.request import urlopen
 
 from workbench.evidence import DouyinEvidence
 from workbench.publisher_types import PublicationPaused
+from tests import driver_fixture
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -67,7 +68,7 @@ class EvidenceValidationTests(unittest.TestCase):
         adapter = DouyinEvidence(ROOT / "output" / "unused-evidence-fixture", should_cancel=cancelled.is_set)
         job = {"account_id": "fictional", "kind": "image", "expected_identity": {"handle": "fictional"},
                "url": "https://www.douyin.com/note/" + POST_ID}
-        with patch.dict("sys.modules", {"playwright.sync_api": fake_api}), self.assertRaises(PublicationPaused) as caught:
+        with patch.dict("sys.modules", {driver_fixture.SYNC_API: fake_api}), self.assertRaises(PublicationPaused) as caught:
             adapter.capture(job, ROOT / "output" / "unused-evidence.png")
         self.assertEqual(caught.exception.code, "capture_cancelled")
         context.close.assert_called_once()
@@ -78,7 +79,7 @@ class EvidenceValidationTests(unittest.TestCase):
         adapter = DouyinEvidence(ROOT / "output" / "unused-evidence-fixture", should_cancel=lambda: True)
         job = {"account_id": "fictional", "kind": "image", "expected_identity": {"handle": "fictional"},
                "url": "https://www.douyin.com/note/" + POST_ID}
-        with patch.dict("sys.modules", {"playwright.sync_api": fake_api}), self.assertRaises(PublicationPaused) as caught:
+        with patch.dict("sys.modules", {driver_fixture.SYNC_API: fake_api}), self.assertRaises(PublicationPaused) as caught:
             adapter.capture(job, ROOT / "output" / "unused-evidence.png")
         self.assertEqual(caught.exception.code, "capture_cancelled")
         self.assertEqual(str(caught.exception), "截图已停止，可稍后独立重试")

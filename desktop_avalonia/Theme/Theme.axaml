@@ -661,6 +661,14 @@
     <Setter Property="FontSize" Value="11.5" />
     <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}" />
   </Style>
+  <!-- The Fluent ToolTip template does not bind Foreground to its content.
+       Set the inherited text property on the presenter so string tips use the same light ink. -->
+  <Style Selector="ToolTip ContentPresenter">
+    <Setter Property="TextElement.Foreground" Value="{DynamicResource InverseOnSurface}" />
+  </Style>
+  <Style Selector="ToolTip TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource InverseOnSurface}" />
+  </Style>
   <Style Selector="MenuFlyoutPresenter">
     <Setter Property="Background" Value="{DynamicResource SurfaceLowest}" />
     <Setter Property="BorderBrush" Value="{DynamicResource OutlineVariant}" />

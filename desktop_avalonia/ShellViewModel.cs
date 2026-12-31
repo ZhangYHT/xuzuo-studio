@@ -406,6 +406,7 @@ internal sealed partial class ShellViewModel : ObservableObject, IDisposable
                 await RecoverArrangementAsync(load.Token);
                 load.Token.ThrowIfCancellationRequested();
                 DispatchMode = service.DispatchMode;
+                MusicCatalog.Load((await client.GetAsync<MusicCategoriesResponse>("/api/v4/music-categories", load.Token)).Categories);
                 serviceVersion = health.Version;
                 WindowTitle = $"序作 · 投稿工作台 {health.Version}";
                 RuntimePage!.Updates.Installed = ReleaseUpdateClient.ParseVersion(health.Version);
@@ -597,8 +598,17 @@ internal sealed partial class ShellViewModel : ObservableObject, IDisposable
             await Task.WhenAll(works, library);
             cancellation.ThrowIfCancellationRequested();
             var folders = await library;
-            WorksFolderTree.LoadWorks(folders.Items, folders.Revision);
             var data = await works;
+            var counts = new Dictionary<string, int>(StringComparer.Ordinal)
+            {
+                ["all"] = data.Items.Count(),
+                ["unfiled"] = data.Items.Count(work => string.IsNullOrEmpty(work.FolderId) &&
+                                                       (work.CategoryPath is null || work.CategoryPath.Length == 0))
+            };
+            foreach (var group in data.Items.Where(work => !string.IsNullOrEmpty(work.FolderId))
+                         .GroupBy(work => work.FolderId!))
+                counts["work:" + group.Key] = group.Count();
+            WorksFolderTree.LoadWorks(folders.Items, folders.Revision, counts);
             return data.Items.Select(work => new CatalogRow(WorkName(work), work.Kind == "video" ? "视频" : "图文",
                 work.UpdatedAt ?? "", Category(work.CategoryPath), work.Id,
                 work.LatestAcceptedAt ?? "", $"{work.AcceptedAccountCount} 个账号 · {work.AcceptedSubmissionCount} 次",

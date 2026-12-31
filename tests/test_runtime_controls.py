@@ -29,6 +29,13 @@ class RuntimeControlsTests(TestCase):
             response = client.getresponse()
             return response.status, json.loads(response.read())
 
+    def test_music_categories_are_published_for_the_editor_dropdown(self):
+        status, body = self.request("GET", "/api/v4/music-categories")
+        self.assertEqual(status, 200)
+        self.assertEqual(body["categories"][0], "推荐")
+        self.assertIn("卡点", body["categories"])
+        self.assertEqual(body["categories"], list(dict.fromkeys(body["categories"])))
+
     def test_isolated_runtime_rejects_submission_grants(self):
         store = self.server.store
         account = store.add_account({"name": "隔离账号"})

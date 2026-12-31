@@ -8,6 +8,10 @@ from workbench.errors import DomainError
 from workbench.evidence_queue import POST_ID, capture_target
 
 
+# A visible success notice, or the creator management page the editor returns to.
+SUCCESS_EVIDENCE = frozenset({"success_toast", "editor_returned"})
+
+
 def initialize_channel_accounts(db):
     db.execute("CREATE TABLE IF NOT EXISTS account_links(account_id TEXT PRIMARY KEY,content TEXT NOT NULL,updated_at TEXT NOT NULL)")
     db.execute("""CREATE TABLE IF NOT EXISTS historical_account_identities(
@@ -122,10 +126,12 @@ class DouyinChannel(PublicationChannel):
 
     def accepted_evidence(self, result):
         evidence = result.get("evidence")
-        if (not isinstance(evidence, dict) or evidence.get("kind") != "success_toast"
-                or evidence.get("text") not in ("发布成功", "提交成功", "投稿成功")):
+        if not isinstance(evidence, dict) or evidence.get("kind") not in SUCCESS_EVIDENCE:
             raise DomainError("没有明确的平台提交成功证据", "submission_uncertain", 409)
-        return {"kind": "success_toast", "text": evidence["text"], "observed_at": evidence.get("observed_at")}
+        text = evidence.get("text")
+        if not isinstance(text, str) or not text.strip():
+            raise DomainError("没有明确的平台提交成功证据", "submission_uncertain", 409)
+        return {"kind": evidence["kind"], "text": text.strip(), "observed_at": evidence.get("observed_at")}
 
     def post_id(self, content):
         identifier = str(content.get("platform_post_id") or "")

@@ -151,6 +151,52 @@ def _read_json(path):
         return None
 
 
+def workspace_token_path(directory):
+    return Path(directory) / ".runtime" / "workspace-token"
+
+
+def write_workspace_token(directory, token):
+    """Publish the per-process loopback credential only in the workspace runtime dir."""
+    if not isinstance(token, str) or not token:
+        raise ValueError("workspace token must be non-empty text")
+    path = workspace_token_path(directory)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f".workspace-token-{uuid4().hex}.tmp")
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as output:
+            output.write(token)
+            output.flush()
+            os.fsync(output.fileno())
+        os.replace(temporary, path)
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+    finally:
+        if temporary.exists():
+            temporary.unlink(missing_ok=True)
+
+
+def read_workspace_token(directory):
+    try:
+        value = workspace_token_path(directory).read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    return value or None
+
+
+def remove_workspace_token(directory, token=None):
+    path = workspace_token_path(directory)
+    try:
+        current = path.read_text(encoding="utf-8").strip()
+        if token is not None and current != token:
+            return
+        path.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
 def _loopback_url(value):
     if not isinstance(value, str):
         return None

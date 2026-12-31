@@ -38,6 +38,9 @@ if (args is ["--release-update-smoke"])
     return 0;
 }
 
+if (args is ["--tooltip-check"])
+    return TooltipChecks.Run();
+
 if (args is ["--connect", _, NativeDesktopSession.Flag])
 {
     return AppBuilder.Configure<App>()

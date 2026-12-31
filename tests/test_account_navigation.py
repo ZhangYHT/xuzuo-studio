@@ -17,6 +17,7 @@ from server import WorkbenchServer
 from workbench.browser import CREATOR_HOME_URL
 from workbench.creator_moderation import CREATOR_MANAGE_URL
 from workbench.errors import DomainError
+from tests import driver_fixture
 
 
 IDENTITY = {"source": "browser_login", "handle": "fixture_handle", "sec_uid": "fixture_public_sec_uid"}
@@ -51,7 +52,7 @@ class BrowserAccountNavigationTests(unittest.TestCase):
         editor = Mock(url="https://creator.douyin.com/creator-micro/content/upload?fixture=editing")
         module, context, browser, page = cdp_fixture([editor])
         with patch.object(self.manager, "execution_endpoint", return_value="http://127.0.0.1:12345"), \
-                patch.dict(sys.modules, {"playwright.sync_api": module}), \
+                patch.dict(sys.modules, {driver_fixture.SYNC_API: module}), \
                 patch.object(self.manager, "launch_spec") as resolve, \
                 patch("workbench.browser.subprocess.Popen") as launch:
             message = self.manager.open_homepage(self.account_id, IDENTITY)
@@ -71,7 +72,7 @@ class BrowserAccountNavigationTests(unittest.TestCase):
         home = Mock(url=HOME_URL)
         module, context, browser, page = cdp_fixture([home])
         with patch.object(self.manager, "execution_endpoint", return_value="http://127.0.0.1:12345"), \
-                patch.dict(sys.modules, {"playwright.sync_api": module}):
+                patch.dict(sys.modules, {driver_fixture.SYNC_API: module}):
             self.manager.open_homepage(self.account_id, IDENTITY)
         home.bring_to_front.assert_called_once()
         home.goto.assert_not_called()
@@ -89,7 +90,7 @@ class BrowserAccountNavigationTests(unittest.TestCase):
                 page.url = destination
                 page.goto.side_effect = lambda *args, **kwargs: context.pages.append(page)
                 with patch.object(self.manager, "execution_endpoint", return_value="http://127.0.0.1:12345"), \
-                        patch.dict(sys.modules, {"playwright.sync_api": module}):
+                        patch.dict(sys.modules, {driver_fixture.SYNC_API: module}):
                     open_page()
                     open_page()
                 context.new_page.assert_called_once()
@@ -103,7 +104,7 @@ class BrowserAccountNavigationTests(unittest.TestCase):
             with self.subTest(contexts=count):
                 module, context, browser, page = cdp_fixture(context_count=count)
                 with patch.object(self.manager, "execution_endpoint", return_value="http://127.0.0.1:12345"), \
-                        patch.dict(sys.modules, {"playwright.sync_api": module}), \
+                        patch.dict(sys.modules, {driver_fixture.SYNC_API: module}), \
                         patch("workbench.browser.subprocess.Popen") as launch:
                     with self.assertRaises(DomainError) as error:
                         self.manager.open_creator(self.account_id)
@@ -116,7 +117,7 @@ class BrowserAccountNavigationTests(unittest.TestCase):
         module, context, browser, page = cdp_fixture([editor])
         page.goto.side_effect = RuntimeError("fixture navigation failed")
         with patch.object(self.manager, "execution_endpoint", return_value="http://127.0.0.1:12345"), \
-                patch.dict(sys.modules, {"playwright.sync_api": module}), \
+                patch.dict(sys.modules, {driver_fixture.SYNC_API: module}), \
                 patch("workbench.browser.subprocess.Popen") as launch:
             with self.assertRaises(DomainError) as error:
                 self.manager.open_creator(self.account_id)
@@ -209,7 +210,7 @@ class BrowserAccountNavigationTests(unittest.TestCase):
         editor = Mock(url="https://creator.douyin.com/creator-micro/content/upload")
         module, context, browser, opened = cdp_fixture([old_management, editor])
         with patch.object(self.manager, "execution_endpoint", return_value="http://127.0.0.1:12345"), \
-                patch.dict(sys.modules, {"playwright.sync_api": module}), \
+                patch.dict(sys.modules, {driver_fixture.SYNC_API: module}), \
                 patch("workbench.creator_moderation.show_rejected") as filter_page, \
                 patch("workbench.browser.subprocess.Popen") as launch:
             self.manager.open_rejected(self.account_id, IDENTITY)
@@ -236,7 +237,7 @@ class BrowserAccountNavigationTests(unittest.TestCase):
                 if waiting_stage == "navigation":
                     page.goto.side_effect = hold
                 with patch.object(self.manager, "execution_endpoint", side_effect=endpoints.__getitem__), \
-                        patch.dict(sys.modules, {"playwright.sync_api": module}), \
+                        patch.dict(sys.modules, {driver_fixture.SYNC_API: module}), \
                         patch("workbench.creator_moderation.show_rejected", side_effect=hold if waiting_stage == "filter" else None), \
                         patch("workbench.browser.subprocess.Popen") as launch, ThreadPoolExecutor(max_workers=1) as review:
                     pending = review.submit(self.manager.open_rejected, self.account_id, IDENTITY)
@@ -258,7 +259,7 @@ class BrowserAccountNavigationTests(unittest.TestCase):
         endpoint = "http://127.0.0.1:12345"
         before_launch = Mock()
         with patch.object(self.manager, "execution_endpoint", side_effect=[None, endpoint, endpoint]), \
-                patch.dict(sys.modules, {"playwright.sync_api": module}), \
+                patch.dict(sys.modules, {driver_fixture.SYNC_API: module}), \
                 patch("workbench.creator_moderation.show_rejected"), \
                 patch("workbench.browser.subprocess.Popen") as launch:
             self.manager.open_rejected(self.account_id, IDENTITY, before_launch=before_launch)
@@ -377,7 +378,7 @@ class AccountNavigationHTTPTests(unittest.TestCase):
         self.endpoint.return_value = "http://127.0.0.1:12345"
         editor = Mock(url="https://creator.douyin.com/creator-micro/content/upload?fixture=publishing")
         module, context, browser, opened = cdp_fixture([editor])
-        with patch.dict(sys.modules, {"playwright.sync_api": module}):
+        with patch.dict(sys.modules, {driver_fixture.SYNC_API: module}):
             self.request("open-homepage")
             self.request("open-creator")
         self.assertEqual(context.new_page.call_count, 2)

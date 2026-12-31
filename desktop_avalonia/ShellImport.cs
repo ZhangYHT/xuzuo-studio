@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.Input;
+using System.Text.Json;
 
 namespace Xuzuo.Desktop;
 
@@ -6,6 +7,38 @@ internal sealed partial class ShellViewModel
 {
     internal Func<string, Task<UploadFile[]>>? PickImportFiles { get; set; }
     internal Func<ImportReviewViewModel, Task<ImportResult?>>? ShowImportReview { get; set; }
+    private CancellationTokenSource? importCancellation;
+    private string? importKey;
+    private bool importing;
+
+    public bool IsImporting => importing;
+    public bool CanCancelImport => importing;
+
+    private void SetImporting(bool value)
+    {
+        if (importing == value)
+            return;
+        importing = value;
+        OnPropertyChanged(nameof(IsImporting));
+        OnPropertyChanged(nameof(CanCancelImport));
+    }
+
+    [RelayCommand]
+    private async Task CancelImportAsync()
+    {
+        if (importKey is not { } key)
+            return;
+        SetImporting(false);
+        ActionMessage = "正在取消导入…";
+        try
+        {
+            await client!.CancelImportAsync(key);
+        }
+        catch (Exception error) when (error is HttpRequestException or JsonException or InvalidOperationException or OperationCanceledException)
+        {
+        }
+        importCancellation?.Cancel();
+    }
 
     [RelayCommand]
     private Task ImportAsync(string source) => ReviewFilesAsync(source);
@@ -38,19 +71,61 @@ internal sealed partial class ShellViewModel
         }
         if (files.Length == 0)
             return "";
-        if (files.Length > 500)
-            return "单次最多导入 500 个文件，请分批选择。";
-
         ActionMessage = "正在读取素材…";
         ImportPreview preview;
+        string key = RequestId();
+        using var cancellation = new CancellationTokenSource();
+        importCancellation = cancellation;
+        importKey = key;
+        SetImporting(true);
         try
         {
-            preview = await client!.PreviewImportAsync(files, RequestId());
+            var read = client!.PreviewImportAsync(files, key, cancellation.Token);
+            while (!read.IsCompleted)
+            {
+                var finished = await Task.WhenAny(read, Task.Delay(500, cancellation.Token));
+                if (finished == read)
+                    break;
+                try
+                {
+                    var progress = await client.GetImportProgressAsync(key, cancellation.Token);
+                    if (progress.Active && !cancellation.IsCancellationRequested)
+                    {
+                        string amount = progress.TotalBytes > 0 ? $"，{progress.Bytes * 100 / progress.TotalBytes}%" : "";
+                        ActionMessage = $"正在读取素材… {progress.Files}/{progress.TotalFiles} 个文件{amount}";
+                    }
+                }
+                catch (Exception error) when (error is HttpRequestException or JsonException or InvalidOperationException or OperationCanceledException)
+                {
+                    if (cancellation.IsCancellationRequested)
+                        throw new OperationCanceledException(cancellation.Token);
+                }
+            }
+            preview = await read;
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            return "已取消导入。";
+        }
+        catch (HttpRequestException)
+        {
+            return "读取素材失败，未产生导入结果。请检查文件是否可读取后重试。";
+        }
+        catch (JsonException)
+        {
+            return "读取素材失败，未产生导入结果。请重试。";
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             return "有文件无法读取，请重新选择素材。";
         }
+        finally
+        {
+            importCancellation = null;
+            importKey = null;
+            SetImporting(false);
+        }
+        ActionMessage = "";
         var review = new ImportReviewViewModel(preview, client, newWork);
         var result = await ShowImportReview(review);
         if (result is not null)

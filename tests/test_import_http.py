@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import quote
 from uuid import uuid4
+from unittest.mock import patch
 
 from server import WorkbenchServer
 
@@ -116,7 +117,9 @@ class ImportHTTPTests(unittest.TestCase):
         self.assertEqual(result["created"], 2)
 
         def saved_siblings():
-            with urllib.request.urlopen(self.base + "/api/v2/library-folders") as response:
+            request = urllib.request.Request(self.base + "/api/v2/library-folders",
+                                             headers={"X-Workspace-Token": self.server.workspace_token})
+            with urllib.request.urlopen(request) as response:
                 folders = json.load(response)["items"]
             root = next(item["id"] for item in folders if item["name"] == "素材" and item["parent_id"] is None)
             siblings = sorted((item for item in folders if item["parent_id"] == root), key=lambda item: item["position"])
@@ -371,7 +374,9 @@ class ImportHTTPTests(unittest.TestCase):
             archive.writestr("post/2.png", png(2))
         preview = self.upload("/api/v2/imports", "materials.zip", output.getvalue())
         files = preview["files"]
-        with urllib.request.urlopen(self.base + files[0]["preview_url"]) as response:
+        request = urllib.request.Request(self.base + files[0]["preview_url"],
+                                         headers={"X-Workspace-Token": self.server.workspace_token})
+        with urllib.request.urlopen(request) as response:
             self.assertEqual(response.read(), png(2))
         groups = [{"title": "确认作品", "kind": "image", "file_ids": [item["id"] for item in reversed(files)]}]
         path = f'/api/v2/imports/{preview["id"]}/commit'
@@ -449,6 +454,20 @@ class ImportHTTPTests(unittest.TestCase):
         with urllib.request.urlopen(request) as response:
             with zipfile.ZipFile(io.BytesIO(response.read())) as archive:
                 self.assertEqual([receipt["id"] for receipt in json.loads(archive.read("记录.json"))], selected)
+
+    def test_local_path_import_supports_video_beyond_legacy_upload_limits(self):
+        source = self.directory / "local-source" / "导入目录" / "大视频.mp4"
+        source.parent.mkdir(parents=True)
+        source.write_bytes((Path(__file__).resolve().parent / "fixtures" / "native-preview.mp4").read_bytes())
+        with patch("workbench.media.MAX_UPLOAD", 32), patch("workbench.media.MAX_STAGING", 32):
+            preview = self.post("/api/v2/imports/local", {"files": [
+                {"name": "导入目录/大视频.mp4", "path": str(source)}]})
+            self.assertEqual(preview["groups"][0]["kind"], "video")
+            self.assertEqual(preview["files"][0]["local_source_path"], str(source).replace("\\", "/"))
+            result = self.post(f'/api/v2/imports/{preview["id"]}/commit', {"groups": preview["groups"]})
+        self.assertEqual(result["created"], 1)
+        work = next(work for work in self.server.store.state()["drafts"] if work["id"] == result["ids"][0])
+        self.assertEqual(work["kind"], "video")
 
 
 if __name__ == "__main__":

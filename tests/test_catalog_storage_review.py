@@ -191,6 +191,8 @@ class CatalogStorageTests(unittest.TestCase):
             previous = dict(db.execute("SELECT * FROM deletion_cleanup WHERE id=?", (result["deletion_id"],)).fetchone())
         store.deletions.maintain()
         store.deletions.maintain()
+        backups = list((store.directory / "backups").glob("workbench-*.sqlite3"))
+        self.assertEqual(len(backups), 1)
         with store.connect() as db:
             archived = db.execute("SELECT record_zlib FROM deletion_history WHERE id=?", (result["deletion_id"],)).fetchone()
             self.assertEqual(json.loads(zlib.decompress(archived[0])), previous)
@@ -276,7 +278,7 @@ class CatalogStorageTests(unittest.TestCase):
             for identifier, state in (("complete", "done"), ("pending", "pending")):
                 db.execute("INSERT INTO deletion_cleanup VALUES(?,'works','w','title','[]',?,'2000-01-01','2000-01-01')",
                            (identifier, state))
-            db.execute("INSERT INTO requests VALUES('stable','fixture','{}')")
+            db.execute("INSERT INTO requests(key,fingerprint,result) VALUES('stable','fixture','{}')")
         store.deletions.maintain()
         with store.connect() as db:
             self.assertIsNotNone(db.execute("SELECT 1 FROM deletion_history WHERE id='complete'").fetchone())

@@ -114,6 +114,8 @@ def _peer_certificate_fingerprint(response):
         der = response.fp.raw._sock.getpeercert(binary_form=True)
     except (AttributeError, OSError, ValueError):
         return None
+    if not isinstance(der, (bytes, bytearray, memoryview)):
+        return None
     return hashlib.sha256(der).hexdigest() if der else None
 
 
@@ -121,20 +123,15 @@ def _bridge_response(endpoint, request, pin=None):
     ca_file = os.environ.get("XUZUO_COLLECTION_CA", "").strip()
     secure = request.full_url.lower().startswith("https://")
     context = ssl.create_default_context(cafile=ca_file) if ca_file else ssl.create_default_context()
-    if secure and not ca_file:
-        # LAN bridges use a self-signed certificate. The first enrollment pins its
-        # SHA-256 fingerprint; later requests must present the same certificate.
-        context.check_hostname = False
-        context.verify_mode = ssl.CERT_NONE
     handlers = [NoRedirect(), urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context)]
     try:
         with urllib.request.build_opener(*handlers).open(request, timeout=15) as response:
-            fingerprint = _peer_certificate_fingerprint(response) if secure and not ca_file else None
-            if secure and not ca_file:
-                if pin and fingerprint != pin:
-                    raise DomainError("采集服务证书与已登记指纹不一致，请联系管理员", "bridge_certificate_mismatch", 409)
-                if not pin and fingerprint is None:
-                    raise DomainError("无法读取采集服务证书指纹", "bridge_certificate_missing", 502)
+            # Certificate and hostname verification are always enforced. A
+            # private/LAN bridge must trust its CA via XUZUO_COLLECTION_CA before
+            # enrollment; an existing pin is an additional independent check.
+            fingerprint = _peer_certificate_fingerprint(response) if secure else None
+            if secure and pin and fingerprint != pin:
+                raise DomainError("采集服务证书与已登记指纹不一致，请联系管理员", "bridge_certificate_mismatch", 409)
             raw = response.read(1024 * 1024 + 1)
             if len(raw) > 1024 * 1024:
                 raise DomainError("采集服务响应超过大小限制", "bridge_response_invalid", 502)
@@ -631,15 +628,24 @@ class CollectionSync:
                 db.execute("""UPDATE collection_outbox SET sending_pid=NULL,sending_started_us=NULL,sending_at=NULL,
                     sending_lease=NULL WHERE id=?""", (row["id"],))
 
-    def active_collections(self, db):
-        """Return only owned sends and events whose collection service is actually running."""
+    def active_collections(self, db, *, include_local_sends=True):
+        """Return the events that still own their records.
+
+        A local send in flight only owns its own event: the payload is already
+        snapshotted and a recycled source is skipped by RECYCLED_SOURCE, so moving
+        the work to the recycle bin cannot corrupt it. Permanent deletion keeps the
+        stricter default; recycling passes include_local_sends=False so a slow
+        collector cannot keep the recycle bin waiting for minutes.
+        """
         candidates = db.execute("""SELECT o.receipt_id,o.account_id,r.task_id,COALESCE(r.work_id,t.draft_id) AS work_id,
             o.sending_pid,o.sending_started_us,o.sending_at,o.sending_lease,
             (o.state='running' OR (o.state='accepted' AND json_extract(o.remote,'$.status')='running')) AS remote_running
             FROM collection_outbox o JOIN receipts r ON r.id=o.receipt_id LEFT JOIN tasks t ON t.id=r.task_id
             WHERE o.sending_pid IS NOT NULL OR o.state='running'
                OR (o.state='accepted' AND json_extract(o.remote,'$.status')='running')""").fetchall()
-        return [row for row in candidates if row["remote_running"] or row["sending_pid"] and self._send_owned(row)]
+        if include_local_sends:
+            return [row for row in candidates if row["remote_running"] or row["sending_pid"] and self._send_owned(row)]
+        return [row for row in candidates if row["remote_running"]]
 
     def _claim(self, db):
         if not self.config(db)["enabled"]:

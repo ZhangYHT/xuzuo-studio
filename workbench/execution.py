@@ -1,11 +1,11 @@
 """Supervise local publication and collection without confusing their success."""
 
-import importlib.util
 from datetime import datetime, timezone
 import logging
 import threading
 import time
 
+from workbench import browser_driver
 from workbench.errors import DomainError
 from workbench.execution_monitor import ExecutionMonitor, WATCHDOG_PAUSED, WATCHDOG_PRE_SUBMIT
 from workbench.publication_checkpoints import CLEANUP_ATTENTION
@@ -18,7 +18,7 @@ OWNER_RECHECK_SECONDS = 5
 
 
 def dependency_status():
-    available = importlib.util.find_spec("playwright") is not None
+    available = browser_driver.available()
     return {"available": available, "message": "自动投稿组件可用；需绑定账号身份后开始本轮发布" if available else "当前缺少自动投稿组件，可继续管理内容；安装版会包含所需运行环境"}
 
 
@@ -184,6 +184,8 @@ class ExecutionWorker:
 
             if getattr(publisher, "reports_acceptance", False) is True:
                 adapter_options["on_accepted"] = remember_acceptance
+            if getattr(publisher, "supports_activity", False) is True:
+                adapter_options["on_activity"] = lambda: self.monitor.activity(plan["attempt_id"])
             def publish():
                 return publisher.publish(snapshot, account_id=plan["account_id"], expected_identity=identity,
                     platform_publish_at=plan["platform_publish_at"], on_stage=stage,
@@ -312,7 +314,7 @@ class ExecutionWorker:
             if not self.browsers.execution_browser_closed(owned["account_id"]):
                 raise DomainError("原 Chrome 连接暂不可用，正在等待原上传结束", "browser_busy", 409)
             return
-        from playwright.sync_api import sync_playwright
+        from workbench.browser_driver import sync_playwright
         from workbench.publication_editor import PublicationEditor
         with sync_playwright() as playwright:
             browser = playwright.chromium.connect_over_cdp(endpoint, timeout=3000)

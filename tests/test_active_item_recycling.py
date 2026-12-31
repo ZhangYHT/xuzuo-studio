@@ -69,26 +69,26 @@ class ActiveItemRecyclingTests(unittest.TestCase):
         self.store.captures.fail(job, "生成的截图任务已结束", terminal=True)
         self.assert_available(records)
 
-    def test_collection_request_claim_is_visible_across_stores_and_scoped_to_receipt(self):
+    def test_collection_send_in_flight_does_not_hold_the_recycle_bin(self):
         records = self.records(self.api.account_id)
         unrelated = self.records(self.store.add_account({"name": "另一个生成的账号"}))
         with self.store.write() as db:
             db.execute("UPDATE collection_outbox SET next_attempt_at='2099' WHERE receipt_id=?", (unrelated["receipts"],))
-        shared_account = self.records(self.api.account_id)
-        with self.store.write() as db:
-            db.execute("UPDATE collection_outbox SET next_attempt_at='2099' WHERE receipt_id=?", (shared_account["receipts"],))
+        recycled = []
 
         def transport(*args):
-            self.assert_blocked(records, "collection_running")
-            self.assert_available(unrelated)
-            self.assert_available({key: value for key, value in shared_account.items() if key != "accounts"})
-            self.recycle("receipts", self.row("receipts", unrelated["receipts"]))
-            self.assertFalse(self.other.integration.tick())
+            # The payload is snapshotted before the request and a recycled source is
+            # skipped afterwards, so a send in flight must not block the recycle bin.
+            self.assert_available(records)
+            self.assert_available({key: value for key, value in unrelated.items() if key != "accounts"})
+            self.recycle("receipts", self.row("receipts", records["receipts"]))
+            recycled.append(True)
             return self.api.bridge(*args)
 
         self.store.integration.transport = transport
         self.assertTrue(self.store.integration.tick())
-        self.assert_available(records)
+        self.assertEqual(recycled, [True])
+        self.assert_available({key: value for key, value in records.items() if key != "receipts"})
 
     def test_remote_running_blocks_until_sync_reports_waiting_or_finished(self):
         records = self.records(self.api.account_id)
@@ -122,9 +122,13 @@ class ActiveItemRecyclingTests(unittest.TestCase):
         records = self.records(self.api.account_id)
         with self.store.write() as db:
             db.execute("UPDATE collection_outbox SET sending_pid=?", (os.getpid(),))
-        self.assert_blocked(records, "collection_running")
+            # Permanent deletion still respects a live claim...
+            self.assertTrue(self.store.integration.active_collections(db))
+        # ...but the recycle bin no longer waits for a send in flight.
+        self.assert_available(records)
         with self.store.write() as db:
             db.execute("UPDATE collection_outbox SET sending_pid=-1")
+            self.assertFalse(self.store.integration.active_collections(db))
         self.assert_available(records)
         self.assertTrue(self.other.integration.tick())
 

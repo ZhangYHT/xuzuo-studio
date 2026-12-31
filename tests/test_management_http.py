@@ -31,7 +31,7 @@ class ManagementHTTPTests(unittest.TestCase):
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
         self.base = f'http://127.0.0.1:{self.server.server_port}'
-        self.token = self.state()['workspace_token']
+        self.token = self.server.workspace_token
 
     def stop_server(self):
         self.server.shutdown()
@@ -66,6 +66,31 @@ class ManagementHTTPTests(unittest.TestCase):
 
     def state(self):
         return self.request('/api/state', method='GET')
+
+    def test_reads_require_the_loopback_token_and_never_return_it(self):
+        for path in ("/api/state", "/api/v4/workspace", "/api/v2/works", "/api/v2/accounts"):
+            with self.subTest(path=path):
+                self.request(path, method="GET", headers={"X-Workspace-Token": ""}, expected=403)
+        workspace = self.request("/api/v4/workspace", method="GET")
+        self.assertNotIn("workspace_token", workspace)
+        self.assertNotIn("workspace_token", self.state())
+        self.request("/api/health", method="GET", headers={"X-Workspace-Token": ""})
+
+    def test_local_import_progress_and_cancel_are_explicit_and_token_bound(self):
+        key = "fixture-import-progress"
+        self.server.import_progress.begin(key, 2, 100)
+        self.server.import_progress.advance(key, 1, 25)
+        try:
+            progress = self.request("/api/v2/imports/local/progress?key=" + key, method="GET")
+            self.assertEqual((progress["active"], progress["files"], progress["total_files"],
+                              progress["bytes"], progress["total_bytes"]), (True, 1, 2, 25, 100))
+            self.request("/api/v2/imports/local/progress?key=" + key, method="GET",
+                         headers={"X-Workspace-Token": ""}, expected=403)
+            cancelled = self.request("/api/v2/imports/local/cancel", {"key": key})
+            self.assertTrue(cancelled["cancelled"])
+            self.assertTrue(self.server.import_progress.cancelled(key))
+        finally:
+            self.server.import_progress.finish(key)
 
     def test_history_retention_scopes_are_opt_in_and_independent(self):
         path = "/api/v4/storage-retention"

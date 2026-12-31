@@ -14,7 +14,7 @@ class MusicSelectionBoundaryUnitTests(unittest.TestCase):
         publisher._pause = Mock()
         publisher._wait = Mock()
         page, dialog, control = Mock(), Mock(), Mock()
-        publisher._one = Mock(return_value=control)
+        publisher._visible_category = Mock(return_value=control)
         publisher._music_category_is_selected = Mock(side_effect=[False, True])
         handles = [Mock(), Mock()]
         rows = Mock()

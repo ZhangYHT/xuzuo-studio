@@ -56,7 +56,7 @@ internal sealed partial class MergeWorksViewModel : ObservableObject
         Func<MergeWorksRequest, Task<WorkMergeResult>> save)
     {
         var selected = works.ToArray();
-        if (selected.Length is < 2 or > 500 || selected.Select(work => work.Id).Distinct(StringComparer.Ordinal).Count() != selected.Length
+        if (selected.Length < 2 || selected.Select(work => work.Id).Distinct(StringComparer.Ordinal).Count() != selected.Length
             || selected.Any(work => work.Kind != "image" || work.Locked || work.Assets is not { Length: > 0 }))
             throw new InvalidOperationException("请选择至少两条可编辑且包含图片的图文作品。");
         sources = selected.Select(work => new MergeWorkSource(work.Id, work.Revision)).ToArray();

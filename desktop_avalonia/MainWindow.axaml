@@ -758,11 +758,15 @@
 
       </Grid>
 
-      <StackPanel Grid.Row="2" Spacing="2" Margin="0,10,0,0">
-        <TextBlock Text="{Binding Message}" Classes="caption" TextWrapping="Wrap" />
-        <TextBlock Text="{Binding ActionMessage}" ToolTip.Tip="{Binding ActionMessage}" Classes="caption"
-                   TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
-      </StackPanel>
+      <Grid Grid.Row="2" ColumnDefinitions="Auto,*" ColumnSpacing="8" Margin="0,10,0,0">
+        <Button Grid.Column="0" Classes="small" Content="取消导入" VerticalAlignment="Top"
+                Command="{Binding CancelImportCommand}" IsVisible="{Binding IsImporting}" />
+        <StackPanel Grid.Column="1" Spacing="2">
+          <TextBlock Text="{Binding Message}" Classes="caption" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding ActionMessage}" ToolTip.Tip="{Binding ActionMessage}" Classes="caption"
+                     TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+        </StackPanel>
+      </Grid>
     </Grid>
   </Grid>
 

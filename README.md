@@ -157,7 +157,7 @@ flowchart LR
 4. **安排发布**：在作品库勾选具体稿件，或按目录选择一批，点击发布并明确勾选每条稿件对应的账号。同一稿件与账号已有待处理计划时，可查看原计划；全选列表时会自动跳过这一项。确认后打开本批「发布队列」。
 5. **队列控制**：队列支持按状态、账号和目录筛选；「勾选当前目录」只勾选符合当前筛选条件的稿件，翻页或改变筛选会保留已有勾选。需要修改时点「编辑本条」，保存后该条保持暂停，等你手动继续；接领暂停时可用「仅继续本条」恢复选中的一条。
 6. **核对回执**：平台确认接收后，记录进入「已完成」，审核状态单独显示。点击「查看未通过作品」会打开对应账号的创作者后台并筛选到「未通过」。发布记录可按作品当前所在目录筛选，详情可查看投稿时的目录；可勾选导出或回收，回收后可查看详情及恢复。
-7. **采集联动**：服务地址由部署方在「运行设置 → 采集联动」填写；首次「核对连接」会为这台电脑自动登记设备并领取凭据（管理员也可提供设备凭据手动填写），随后在「账号管理」设置采集绑定；处理结果可在「采集通知」查看并重试。
+7. **采集联动**：服务地址由部署方在「运行设置 → 采集联动」填写；首次「核对连接」会为这台电脑自动登记设备并领取凭据（管理员也可提供设备凭据手动填写），随后在「账号管理」设置采集绑定；处理结果可在「采集通知」查看并重试。HTTPS 证书会严格校验，内网自签桥请配置 `XUZUO_COLLECTION_CA` 指向 CA 文件。
 
 导入支持 JPEG、PNG、WebP、GIF、静态 AVIF，以及 MP4、MOV、M4V、WebM；自动识别实际格式并保留来源文件名。静态 AVIF 转为原显示尺寸的 PNG，视频可预览首帧。动态 AVIF 请先导出为视频或选择一张静态图片。
 
@@ -242,6 +242,7 @@ python -m pip install --only-binary=:all: --index-url https://pypi.org/simple --
 | [外部采集桥接](publish_bridge/README.md) | 可选设备、白名单、TLS、事件协议与运维 |
 | [验证计划](docs/validation-plan.md) | 验收场景、证据口径与边界 |
 | [界面设计系统](docs/design-system.md) | 设计令牌、组件、主题与密度 |
+| [架构与风险审查](docs/architecture-review-2026-12-29.md) | 模块边界、数据所有权、潜在隐患与整理路线 |
 | [浏览器测试安全](docs/browser-testing-safety.md) | 本机浏览器自动化必须遵守的账户锁定保护 |
 | [发行说明](docs/releases/0.6.22.md) | 0.6.21 / 0.6.22 的更新与安装说明 |
 
@@ -252,6 +253,8 @@ python -m pip install --only-binary=:all: --index-url https://pypi.org/simple --
 > [!WARNING]
 > 序作面向自己或团队管理的普通抖音账号，不提供验证码绕过、指纹伪装或“零封禁”保证。独立浏览器档案、随机间隔和少量成功测试不能证明账号不会受限。请遵守抖音平台规则，并自行备份工作区数据。
 
+- 投稿默认由 Patchright 驱动（Playwright 的修补版）；如需切回原驱动，设置环境变量 `XUZUO_DRIVER=playwright` 后重启序作，`/api/health` 会显示当前使用的驱动。
+- 平台风控信号（验证码、「操作频繁」等）出现时，本条立即停止并暂停该账号其余待发计划，不做自动重试。
 - 安装包当前尚未签名，可能触发 SmartScreen 或“未知发布者”提示。
 - 每个账号固定在一台电脑上操作，串行控制归属于该电脑的业务空间；不要在多台机器上同时操作同一账号。
 - 投稿使用本机 Chrome 与账号自己的登录目录；代码不读取或复制认证资料。
@@ -261,7 +264,7 @@ python -m pip install --only-binary=:all: --index-url https://pypi.org/simple --
 <details>
 <summary><b>工作区数据在哪里？如何备份或迁移？</b></summary>
 
-默认在 `%LOCALAPPDATA%\XuzuoStudio`，可在 `HKCU\Software\XuzuoStudio` 的 `DataDirectory` 指定其他绝对路径。备份时先退出工作台，再复制整个数据目录（数据库、素材、暂存、日志与浏览器档案都在其中）。迁移安装位置不会移动工作区。
+默认在 `%LOCALAPPDATA%\XuzuoStudio`，可在 `HKCU\Software\XuzuoStudio` 的 `DataDirectory` 指定其他绝对路径。备份时先退出工作台，再复制整个数据目录（数据库、素材、暂存、日志与浏览器档案都在其中）。工作台每天还会在数据目录的 `backups` 下保留最近 14 份 SQLite 数据库快照；素材仍需按上述方式完整备份。迁移安装位置不会移动工作区。
 </details>
 
 <details>
@@ -300,14 +303,14 @@ python -m pip install --only-binary=:all: --index-url https://pypi.org/simple --
 不能保证不受限。独立浏览器档案与随机间隔只是隔离和降速，不是平台风控的豁免。少量成功测试不能证明长期安全；请控制发布节奏，并遵守平台规则。
 </details>
 
-## 授权与致谢
+## 致谢
 
-本仓库源代码公开，仅用于阅读、了解与评估。著作权归优矩互动（北京）科技有限公司所有，保留所有权利；未经书面许可，不得使用、复制、修改、分发或用于商业目的。详见 [LICENSE](LICENSE)、[第三方组件声明](THIRD-PARTY-NOTICES.md)；本仓库不接受外部代码贡献，见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+本仓库当前未声明自有许可证；如需使用、复制、修改或分发代码，请先与项目维护者确认。第三方组件遵循各自许可证，详见 [第三方组件声明](THIRD-PARTY-NOTICES.md)；本仓库不接受外部代码贡献，见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 界面采用 Material You 与 Apple 视觉语汇的融合设计：暖纸中性底、品牌靛蓝与珊瑚签名色，明暗两套主题与三档密度（见 [界面设计系统](docs/design-system.md)）。感谢 [Avalonia](https://avaloniaui.net/)、[Playwright](https://playwright.dev/)、[SQLite](https://www.sqlite.org/)、[Node.js](https://nodejs.org/)、[Noto Sans SC](https://fonts.google.com/noto)、[Inter](https://rsms.me/inter/) 与 [Lucide](https://lucide.dev/) 等开源项目。
 
 <div align="center">
   <br>
   <sub><b>内容有序，发布有据。</b></sub><br>
-  <sub>Xuzuo Studio · 0.7.6 · Windows x64</sub>
+  <sub>Xuzuo Studio · 0.7.14 · Windows x64</sub>
 </div>

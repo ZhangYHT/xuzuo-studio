@@ -397,7 +397,8 @@ class IntegrationTests(unittest.TestCase):
                 self.assertEqual(proxy[0].proxies, {})
                 self.assertEqual(len(https), 1)
                 if endpoint.startswith("https://"):
-                    self.assertFalse(https[0]._context.check_hostname)
+                    self.assertTrue(https[0]._context.check_hostname)
+                    self.assertEqual(https[0]._context.verify_mode, ssl.CERT_REQUIRED)
 
     def test_configuration_keeps_credential_in_memory_outside_sqlite_wal_and_state(self):
         # Pin a read snapshot so the writer's pages remain in WAL during inspection.

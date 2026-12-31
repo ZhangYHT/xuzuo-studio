@@ -17,6 +17,7 @@ from workbench.execution_monitor import ExecutionMonitor, PUBLICATION_BUDGET_SEC
 from workbench.publication import LOCAL_TIMEZONE
 from workbench.publisher_types import PublicationPaused, SubmissionUncertain
 from workbench.store import Store, now
+from tests import driver_fixture
 
 
 class ExecutionOutcomeRetryTests(unittest.TestCase):
@@ -429,7 +430,7 @@ class ExecutionOutcomeRetryTests(unittest.TestCase):
         playwright = Mock()
         playwright.chromium.connect_over_cdp.return_value.contexts = [context]
         module = SimpleNamespace(sync_playwright=lambda: nullcontext(playwright))
-        with patch.dict(sys.modules, {"playwright.sync_api": module}), \
+        with patch.dict(sys.modules, {driver_fixture.SYNC_API: module}), \
                 patch("workbench.publication_editor.PublicationEditor") as editor:
             editor.return_value.close_original.return_value = False
             self.assertTrue(worker.tick())

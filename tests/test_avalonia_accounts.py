@@ -47,7 +47,8 @@ class NativeAccountManagementTests(unittest.TestCase):
                     flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
                     result = subprocess.run([*command, "--fresh-workspace-smoke",
                         f"http://127.0.0.1:{server.server_port}", str(marker)], capture_output=True, encoding="utf-8",
-                        creationflags=flags, timeout=40)
+                        creationflags=flags, timeout=40,
+                        env={**os.environ, "XUZUO_WORKSPACE_TOKEN": server.workspace_token})
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                     launch.assert_called_once()
                     self.assertEqual(server.store.state()["accounts"], [])
@@ -113,7 +114,8 @@ class NativeAccountManagementTests(unittest.TestCase):
                         flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
                         completed = subprocess.run([*command, "--account-smoke",
                             f"http://127.0.0.1:{server.server_port}"], capture_output=True, encoding="utf-8",
-                            creationflags=flags, timeout=40)
+                            creationflags=flags, timeout=40,
+                            env={**os.environ, "XUZUO_WORKSPACE_TOKEN": server.workspace_token})
                         self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
                         self.assertEqual(len(activity_cursors), 1)
                         self.assertEqual(*activity_cursors[0])

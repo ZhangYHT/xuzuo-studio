@@ -44,6 +44,8 @@ TERMINAL_TASKS = {"cancelled", "recorded"}
 UNCERTAIN_TASKS = {"submitting", "unknown", "reconciling"}
 ACCOUNT_BROWSER_FAILURES = frozenset({"browser_connection_timeout", "browser_connection_interrupted",
                                      "browser_busy", "browser_unavailable", "browser_ambiguous", "editor_attach_timeout"})
+# Platform signals that mean "this account needs a break", not "this page changed".
+RISK_SIGNAL_CODES = frozenset({"verification_required", "risk_limited"})
 CHANNEL_FAILURE_NOTICES = {
     "editor_navigation_rate_limited": " 已暂停本渠道后续自动接领。",
     "editor_navigation_unavailable": " 创作者服务暂不可用，已暂停本渠道后续自动接领。",
@@ -196,7 +198,11 @@ class Store:
             db.execute("DROP INDEX IF EXISTS one_active_plan_per_work")
             db.execute("CREATE UNIQUE INDEX IF NOT EXISTS one_active_plan_per_work_account ON tasks(draft_id,account_id) WHERE status NOT IN ('cancelled','recorded') AND trashed_at IS NULL")
             db.execute("CREATE TABLE IF NOT EXISTS media_assets (id TEXT PRIMARY KEY, content TEXT NOT NULL)")
-            db.execute("CREATE TABLE IF NOT EXISTS requests (key TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, result TEXT NOT NULL)")
+            db.execute("""CREATE TABLE IF NOT EXISTS requests (key TEXT PRIMARY KEY, fingerprint TEXT NOT NULL,
+                result TEXT NOT NULL, created_at TEXT)""")
+            if "created_at" not in {row[1] for row in db.execute("PRAGMA table_info(requests)")}:
+                db.execute("ALTER TABLE requests ADD COLUMN created_at TEXT")
+            db.execute("UPDATE requests SET created_at=? WHERE created_at IS NULL", (now(),))
             db.execute("CREATE TABLE IF NOT EXISTS batch_previews (id TEXT PRIMARY KEY, content TEXT NOT NULL, created_at TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS batch_results (preview_id TEXT NOT NULL, item_id TEXT NOT NULL, result TEXT NOT NULL, PRIMARY KEY(preview_id,item_id))")
             db.execute("CREATE TABLE IF NOT EXISTS changes (id INTEGER PRIMARY KEY, entity TEXT NOT NULL, entity_id TEXT NOT NULL, content TEXT NOT NULL, created_at TEXT NOT NULL)")
@@ -965,8 +971,14 @@ class Store:
     def create_import_preview(self, uploads, key, produce, discard, *, origins=None):
         if key is None:
             return {"id": produce()["id"]}
-        fingerprint = {"operation": "create_import_preview", "files": [
-            {"name": name, "size": len(body), "sha256": hashlib.sha256(body).hexdigest()} for name, body in uploads]}
+        def fingerprint_item(name, body):
+            if isinstance(body, bytes):
+                return {"name": name, "size": len(body), "sha256": hashlib.sha256(body).hexdigest()}
+            path = os.fspath(body)
+            info = os.stat(path)
+            return {"name": name, "size": info.st_size, "mtime_ns": info.st_mtime_ns, "local_path": path}
+
+        fingerprint = {"operation": "create_import_preview", "files": [fingerprint_item(name, body) for name, body in uploads]}
         if origins and any(origins):
             fingerprint["origins"] = origins
         request_key = "import-preview:" + key
@@ -1164,8 +1176,8 @@ class Store:
         with self.write() as db:
             def action():
                 items, changes = data.get("items"), data.get("changes", {})
-                if not isinstance(items, list) or not 2 <= len(items) <= 500 or any(not isinstance(item, dict) for item in items):
-                    raise DomainError("请选择 2 至 500 条图文作品合并")
+                if not isinstance(items, list) or len(items) < 2 or any(not isinstance(item, dict) for item in items):
+                    raise DomainError("请选择至少两条图文作品合并")
                 if not isinstance(changes, dict) or len({item.get("id") for item in items}) != len(items):
                     raise DomainError("合并内容有误或重复选择作品")
                 sources = []
@@ -1239,7 +1251,8 @@ class Store:
             return previous
         fingerprint = hashlib.sha256(encode(payload).encode()).hexdigest()
         result = operation()
-        db.execute("INSERT INTO requests VALUES (?,?,?)", (key, fingerprint, encode(result)))
+        db.execute("INSERT INTO requests(key,fingerprint,result,created_at) VALUES (?,?,?,?)",
+                   (key, fingerprint, encode(result), now()))
         return result
 
     def _queue(self, db, draft_id, expected_revision, planned_at=None, *, batch_id=None, authorize=False,
@@ -1633,10 +1646,10 @@ class Store:
     @staticmethod
     def _plan_selection(data):
         items = data.get("items")
-        if (not isinstance(items, list) or not 1 <= len(items) <= 500
+        if (not isinstance(items, list) or not items
                 or any(not isinstance(item, dict) or not isinstance(item.get("id"), str) or not item["id"] for item in items)
                 or len({item["id"] for item in items}) != len(items)):
-            raise DomainError("请选择 1 至 500 条不同计划", field="items")
+            raise DomainError("请选择不同的计划", field="items")
         return items
 
     @staticmethod
@@ -1932,6 +1945,8 @@ class Store:
     def _account_recovery_hint(db, task, error_code):
         if error_code == "verification_required":
             return "该账号需要在创作者中心完成人工验证，本条尚未提交。验证完成后，请在发布队列继续所选稿件。"
+        if error_code == "risk_limited":
+            return "平台提示该账号操作频繁，本条尚未提交。请隔一段时间再继续，期间不要重复尝试。"
         if error_code in ACCOUNT_BROWSER_FAILURES:
             return "该账号的专用 Chrome 暂不可用，本条尚未执行。核对账号窗口后，请继续所选任务。"
         if error_code == "account_profile_missing":
@@ -1979,6 +1994,12 @@ class Store:
                 db.execute("""UPDATE tasks SET status='paused',last_error=?,control_revision=control_revision+1
                     WHERE account_id=? AND id<>? AND status='ready' AND execution_authorized=1 AND trashed_at IS NULL""",
                            ("该账号尚未登录，请在账号管理重新登录后手动恢复发布计划", row["account_id"], task_id))
+            if not uncertain and error_code in RISK_SIGNAL_CODES:
+                # Keep the signal in the audit trail so repeated hits are visible.
+                db.execute("INSERT INTO changes(entity,entity_id,content,created_at) VALUES ('account',?,?,?)",
+                           (row["account_id"], encode({"action": "risk_signal", "code": error_code,
+                                                       "platform_id": row["platform_id"], "task_id": task_id,
+                                                       "message": message}), now()))
             account_recovery = (self._account_recovery_hint(db, row, error_code)
                                 if not uncertain and not row["cancel_requested"] else None)
             if account_recovery:
@@ -2299,7 +2320,11 @@ class Store:
             FROM receipt_capture_jobs j JOIN receipts r ON r.id=j.receipt_id LEFT JOIN tasks t ON t.id=r.task_id
             WHERE j.state='running'""")
         block_related(captures, "capture_running", "关联回执正在截图，请等待截图结束")
-        block_related(self.integration.active_collections(db), "collection_running", "关联回执正在采集联动，请等待本次处理结束")
+        # Only a collection the service is still running owns the record here. A
+        # send in flight finishes on its own and the recycled source is skipped,
+        # so it must not keep the recycle bin waiting.
+        block_related(self.integration.active_collections(db, include_local_sends=False), "collection_running",
+                      "关联回执正在采集联动，请等待本次处理结束")
         for entry in db.execute(publication_queue.LEGACY_REVIEW_ENTRIES):
             blockers.setdefault(("tasks", entry["id"]), ("legacy_submission_unverified", "旧投稿仍待核对，请核对平台结果后再回收计划"))
 
@@ -2547,7 +2572,8 @@ class Store:
                 raise DomainError("批量预览不存在，请重新预览", "not_found", 404)
             stored = json.loads(row[0])
             commands = stored["commands"] if isinstance(stored, dict) else stored
-            db.execute("INSERT OR IGNORE INTO requests VALUES (?,?,?)", (key, fingerprint, encode({"pending": True})))
+            db.execute("INSERT OR IGNORE INTO requests(key,fingerprint,result,created_at) VALUES (?,?,?,?)",
+                       (key, fingerprint, encode({"pending": True}), now()))
         results = []
         for command in commands:
             with self.write() as db:

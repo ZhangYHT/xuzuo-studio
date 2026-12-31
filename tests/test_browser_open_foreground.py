@@ -8,6 +8,7 @@ from unittest.mock import Mock, call, patch
 import test_browser_affinity as browser_fixtures
 from test_account_navigation import CREATOR_HOME_URL, HOME_URL, IDENTITY, cdp_fixture
 from workbench.errors import DomainError
+from tests import driver_fixture
 
 
 UPLOAD_URL = "https://creator.douyin.com/creator-micro/content/upload"
@@ -32,7 +33,7 @@ class BrowserOpenForegroundTests(unittest.TestCase):
             context.pages.append(opened)
 
         opened.goto.side_effect = navigated
-        with patch.dict(sys.modules, {"playwright.sync_api": module}):
+        with patch.dict(sys.modules, {driver_fixture.SYNC_API: module}):
             first = self.manager.open(self.account_id)
             self.manager.open(self.account_id)
         self.assertIn("新标签页", first)
@@ -52,7 +53,7 @@ class BrowserOpenForegroundTests(unittest.TestCase):
         operations = Mock()
         operations.attach_mock(session.send, "send")
         operations.attach_mock(creator.bring_to_front, "front")
-        with patch.dict(sys.modules, {"playwright.sync_api": module}):
+        with patch.dict(sys.modules, {driver_fixture.SYNC_API: module}):
             self.manager.open(self.account_id)
         self.assertEqual(operations.mock_calls, [call.send("Browser.getWindowForTarget"),
             call.send("Browser.setWindowBounds", {"windowId": 7, "bounds": {"windowState": "normal"}}), call.front()])
@@ -70,7 +71,7 @@ class BrowserOpenForegroundTests(unittest.TestCase):
                 page = Mock(url=destination)
                 editor = Mock(url=UPLOAD_URL)
                 module, context, browser, opened = cdp_fixture([editor, page], window_state="minimized")
-                with patch.dict(sys.modules, {"playwright.sync_api": module}):
+                with patch.dict(sys.modules, {driver_fixture.SYNC_API: module}):
                     open_page()
                 session = context.new_cdp_session.return_value
                 session.send.assert_has_calls([call("Browser.getWindowForTarget"),
@@ -86,7 +87,7 @@ class BrowserOpenForegroundTests(unittest.TestCase):
             with self.subTest(state=state):
                 creator = Mock(url=UPLOAD_URL)
                 module, context, browser, opened = cdp_fixture([creator], window_state=state)
-                with patch.dict(sys.modules, {"playwright.sync_api": module}):
+                with patch.dict(sys.modules, {driver_fixture.SYNC_API: module}):
                     self.manager.open(self.account_id)
                 context.new_cdp_session.return_value.send.assert_called_once_with("Browser.getWindowForTarget")
                 creator.bring_to_front.assert_called_once()
@@ -95,7 +96,7 @@ class BrowserOpenForegroundTests(unittest.TestCase):
         for count in (0, 2):
             with self.subTest(count=count):
                 module, context, browser, opened = cdp_fixture(context_count=count)
-                with patch.dict(sys.modules, {"playwright.sync_api": module}), self.assertRaises(DomainError) as failure:
+                with patch.dict(sys.modules, {driver_fixture.SYNC_API: module}), self.assertRaises(DomainError) as failure:
                     self.manager.open(self.account_id)
                 self.assertEqual(failure.exception.code, "browser_ambiguous")
                 context.new_page.assert_not_called()
@@ -103,7 +104,7 @@ class BrowserOpenForegroundTests(unittest.TestCase):
 
     def test_connection_failure_is_reported_without_launching_a_replacement(self):
         module = SimpleNamespace(sync_playwright=Mock(side_effect=RuntimeError("generated disconnected CDP")))
-        with patch.dict(sys.modules, {"playwright.sync_api": module}), self.assertRaises(DomainError) as failure:
+        with patch.dict(sys.modules, {driver_fixture.SYNC_API: module}), self.assertRaises(DomainError) as failure:
             self.manager.open(self.account_id)
         self.assertEqual(failure.exception.code, "browser_unavailable")
         self.launch.assert_not_called()
@@ -121,7 +122,7 @@ class BrowserOpenForegroundTests(unittest.TestCase):
                                                 RuntimeError("generated window restore failure")]
                 else:
                     creator.bring_to_front.side_effect = RuntimeError("generated foreground failure")
-                with patch.dict(sys.modules, {"playwright.sync_api": module}), self.assertRaises(DomainError) as failure:
+                with patch.dict(sys.modules, {driver_fixture.SYNC_API: module}), self.assertRaises(DomainError) as failure:
                     self.manager.open(self.account_id)
                 self.assertEqual(failure.exception.code, "browser_unavailable")
                 session.detach.assert_called_once()
@@ -141,7 +142,7 @@ class BrowserOpenForegroundTests(unittest.TestCase):
                 else:
                     context.new_cdp_session.return_value.send.side_effect = [
                         {"windowId": 7, "bounds": {"windowState": "minimized"}}, RuntimeError("generated restore failure")]
-                with patch.dict(sys.modules, {"playwright.sync_api": module}), self.assertRaises(DomainError) as failure:
+                with patch.dict(sys.modules, {driver_fixture.SYNC_API: module}), self.assertRaises(DomainError) as failure:
                     self.manager.open(self.account_id)
                 self.assertEqual(failure.exception.code, "browser_unavailable")
                 opened.close.assert_called_once()
@@ -155,7 +156,7 @@ class BrowserOpenForegroundTests(unittest.TestCase):
         module, context, browser, opened = cdp_fixture()
         problem = DomainError("生成的账号已回收", "not_found", 404)
         validate = Mock(side_effect=[None, problem])
-        with patch.dict(sys.modules, {"playwright.sync_api": module}), self.assertRaises(DomainError) as failure:
+        with patch.dict(sys.modules, {driver_fixture.SYNC_API: module}), self.assertRaises(DomainError) as failure:
             self.manager.open(self.account_id, validate=validate)
         self.assertIs(failure.exception, problem)
         context.new_page.assert_not_called()

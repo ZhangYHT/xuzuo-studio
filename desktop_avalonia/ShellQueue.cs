@@ -98,7 +98,7 @@ internal sealed partial class ShellViewModel
     public bool CanEditQueue => CurrentQueueRow?.Permits("edit") == true && !Changing;
     public bool CanCancelQueue => CurrentQueueRow?.Permits("cancel") == true && CurrentQueueRow.Item.State != "verify_submission" && !Changing;
     public bool CanCancelCheckedQueue => HasQueueChecks && !Changing;
-    public bool CanRemoveQueue => !Changing && RemovalTargets().Take(501).Count() is > 0 and <= 500;
+    public bool CanRemoveQueue => !Changing && RemovalTargets().Any();
     public string RemoveQueueCaption
     {
         get
@@ -113,11 +113,10 @@ internal sealed partial class ShellViewModel
             return $"移出所选 {targets.Length} 条" + (notShown > 0 ? $"（含未显示 {notShown} 条）" : "");
         }
     }
-    public string RemoveQueueTip => RemovalTargets().Take(501).Count() switch
+    public string RemoveQueueTip => RemovalTargets().Any() switch
     {
-        0 => HasQueueChecks ? "勾选的任务当前都无法移出。" : "请选择当前可移出的任务。",
-        > 500 => "每次最多移出 500 条任务，请减少勾选。",
-        _ => "移出后不再显示在队列中。尚未提交的任务也会取消。"
+        false => HasQueueChecks ? "勾选的任务当前都无法移出。" : "请选择当前可移出的任务。",
+        true => "移出后不再显示在队列中。尚未提交的任务也会取消。"
     };
     public bool CanContinueQueue => CurrentQueueRow is { } row && !Changing &&
         (row.Permits("requeue-unsent") || CanStart(row.Item) && CanDispatch);
@@ -473,18 +472,24 @@ internal sealed partial class ShellViewModel
         var selection = RemovalTargets().ToArray();
         if (selection.Length == 0)
             return "请选择当前可移出的任务。";
-        if (selection.Length > 500)
-            return "每次可移出最多 500 条任务，请减少勾选。";
 
-        var result = await client!.WriteAsync<QueueBulkResult>(HttpMethod.Post, "/api/v4/publication-queue/remove", new
+        var items = new List<QueueActionResult>();
+        int succeeded = 0, failed = 0;
+        foreach (var group in selection.Chunk(500))
         {
-            IdempotencyKey = RequestId(),
-            Items = selection.Select(item => new SelectedQueueEntry(item.Id, item.ControlRevision)).ToArray()
-        });
-        DropQueueChecks(checks, result.Items.Where(entry => entry.Ok).Select(entry => entry.Id));
-        string summary = $"已移出 {result.Succeeded} 项";
-        return result.Failed == 0 ? summary : $"{summary}，未移出 {result.Failed} 项。\n" + string.Join("\n",
-            result.Items.Where(item => !item.Ok).Select(item =>
+            var result = await client!.WriteAsync<QueueBulkResult>(HttpMethod.Post, "/api/v4/publication-queue/remove", new
+            {
+                IdempotencyKey = RequestId(),
+                Items = group.Select(item => new SelectedQueueEntry(item.Id, item.ControlRevision)).ToArray()
+            });
+            succeeded += result.Succeeded;
+            failed += result.Failed;
+            items.AddRange(result.Items);
+        }
+        DropQueueChecks(checks, items.Where(entry => entry.Ok).Select(entry => entry.Id));
+        string summary = $"已移出 {succeeded} 项";
+        return failed == 0 ? summary : $"{summary}，未移出 {failed} 项。\n" + string.Join("\n",
+            items.Where(item => !item.Ok).Select(item =>
                 $"{selection.FirstOrDefault(row => row.Id == item.Id)?.WorkLabel} · {item.Error}"));
     });
 
@@ -504,19 +509,24 @@ internal sealed partial class ShellViewModel
         var eligible = selected.Where(CanStart).ToArray();
         if (eligible.Length == 0)
             return "请勾选待开始或能继续的任务。";
-        if (eligible.Length > 500)
-            return "每次可继续最多 500 条任务，请减少勾选。";
 
-        var result = await client!.WriteAsync<QueueBulkResult>(HttpMethod.Post, "/api/v2/publication-plans/batch/start", new
+        var messages = new List<string>();
+        int succeeded = 0, failed = 0;
+        foreach (var group in eligible.Chunk(500))
         {
-            IdempotencyKey = RequestId(),
-            OnlyIfClaimingStopped = !queueClaiming,
-            Items = eligible.Select(item => new SelectedQueueEntry(item.Id, item.ControlRevision)).ToArray()
-        });
-        var messages = result.Items.Where(item => !item.Ok).Select(item =>
-            $"{eligible.FirstOrDefault(row => row.Id == item.Id)?.WorkLabel} · {item.Error}").ToArray();
-        string summary = $"已继续 {result.Succeeded} 条，跳过 {selected.Length - eligible.Length} 条，失败 {result.Failed} 条。";
-        return messages.Length == 0 ? summary : summary + "\n" + string.Join("\n", messages);
+            var result = await client!.WriteAsync<QueueBulkResult>(HttpMethod.Post, "/api/v2/publication-plans/batch/start", new
+            {
+                IdempotencyKey = RequestId(),
+                OnlyIfClaimingStopped = !queueClaiming,
+                Items = group.Select(item => new SelectedQueueEntry(item.Id, item.ControlRevision)).ToArray()
+            });
+            succeeded += result.Succeeded;
+            failed += result.Failed;
+            messages.AddRange(result.Items.Where(item => !item.Ok).Select(item =>
+                $"{eligible.FirstOrDefault(row => row.Id == item.Id)?.WorkLabel} · {item.Error}"));
+        }
+        string summary = $"已继续 {succeeded} 条，跳过 {selected.Length - eligible.Length} 条，失败 {failed} 条。";
+        return messages.Count == 0 ? summary : summary + "\n" + string.Join("\n", messages);
     });
 
     [RelayCommand]
@@ -533,17 +543,24 @@ internal sealed partial class ShellViewModel
             var selected = checks.Values.ToArray();
             if (selected.Length == 0)
                 return "请勾选要取消的任务。";
-            if (selected.Length > 500)
-                return "每次可取消最多 500 条任务，请减少勾选。";
-            var result = await client!.WriteAsync<QueueCancelResult>(HttpMethod.Post, "/api/v4/publication-queue/cancel", new
+            var items = new List<QueueActionResult>();
+            int succeeded = 0, skipped = 0, failed = 0;
+            foreach (var group in selected.Chunk(500))
             {
-                IdempotencyKey = RequestId(),
-                Items = selected.Select(item => new SelectedQueueEntry(item.Id, item.ControlRevision)).ToArray()
-            });
-            DropQueueChecks(checks, result.Items.Where(item => item.Ok || item.Skipped).Select(item => item.Id));
-            var byId = result.Items.ToDictionary(item => item.Id, StringComparer.Ordinal);
+                var result = await client!.WriteAsync<QueueCancelResult>(HttpMethod.Post, "/api/v4/publication-queue/cancel", new
+                {
+                    IdempotencyKey = RequestId(),
+                    Items = group.Select(item => new SelectedQueueEntry(item.Id, item.ControlRevision)).ToArray()
+                });
+                succeeded += result.Succeeded;
+                skipped += result.Skipped;
+                failed += result.Failed;
+                items.AddRange(result.Items);
+            }
+            DropQueueChecks(checks, items.Where(item => item.Ok || item.Skipped).Select(item => item.Id));
+            var byId = items.ToDictionary(item => item.Id, StringComparer.Ordinal);
             var rows = selected.Select(item => CancellationReportRow(item, byId.GetValueOrDefault(item.Id))).ToArray();
-            report = new("取消结果", $"已处理取消 {result.Succeeded} 条，跳过 {result.Skipped} 条，失败 {result.Failed} 条。", rows);
+            report = new("取消结果", $"已处理取消 {succeeded} 条，跳过 {skipped} 条，失败 {failed} 条。", rows);
             return report.Summary;
         });
         if (report is not null && ShowBatchActionReport is { } showReport)

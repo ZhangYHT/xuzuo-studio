@@ -24,10 +24,20 @@ NAME = f"XuzuoStudio-Setup-{VERSION}-NativeRelease-x64.exe"
 REQUEST = "update-install "
 
 
+def remove_temporary(temporary):
+    """Windows can still hold the copied executable for a moment after a helper exits."""
+    for _ in range(40):
+        try:
+            temporary.cleanup()
+            return
+        except OSError:
+            time.sleep(0.25)
+
+
 class UpdateInstallerTests(unittest.TestCase):
     def setUp(self):
         self.temporary = TemporaryDirectory(prefix="xuzuo-update-")
-        self.addCleanup(self.temporary.cleanup)
+        self.addCleanup(remove_temporary, self.temporary)
         self.root = Path(self.temporary.name).resolve()
         self.local = self.root / "local"
         self.local.mkdir()
@@ -156,7 +166,7 @@ class UpdateInstallerTests(unittest.TestCase):
 class NativeDesktopUpdateRequestTests(unittest.TestCase):
     def setUp(self):
         self.temporary = TemporaryDirectory(prefix="xuzuo-native-update-")
-        self.addCleanup(self.temporary.cleanup)
+        self.addCleanup(remove_temporary, self.temporary)
         self.root = Path(self.temporary.name).resolve()
         local = self.root / "local"
         local.mkdir()
@@ -246,7 +256,7 @@ class NativeDesktopUpdateRequestTests(unittest.TestCase):
 class LauncherUpdateScheduleTests(unittest.TestCase):
     def setUp(self):
         self.temporary = TemporaryDirectory(prefix="xuzuo-launcher-update-")
-        self.addCleanup(self.temporary.cleanup)
+        self.addCleanup(remove_temporary, self.temporary)
         self.root = Path(self.temporary.name).resolve()
         self.local = self.root / "local"
         self.local.mkdir()

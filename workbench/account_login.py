@@ -48,7 +48,7 @@ class OwnedBrowserIdentityProbe:
                 not parsed.port or parsed.username or parsed.password or parsed.path not in {"", "/"} or
                 parsed.query or parsed.fragment):
             raise ValueError("登录检测只允许本机专用浏览器")
-        from playwright.sync_api import sync_playwright
+        from workbench.browser_driver import sync_playwright
         with sync_playwright() as playwright:
             browser = playwright.chromium.connect_over_cdp(endpoint, timeout=3000)
             if len(browser.contexts) != 1:

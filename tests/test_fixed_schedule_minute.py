@@ -97,6 +97,10 @@ class FixedMinuteStoreTests(unittest.TestCase):
         self.now += timedelta(minutes=2)
         publisher = DouyinPublisher(self.directory)
         page, toggle, control = Mock(), Mock(), Mock()
+        notice = Mock()
+        notice.count.return_value = 0
+        notice.first.text_content.return_value = "发布成功"
+        page.get_by_text.return_value.filter.return_value = notice
         toggle.get_attribute.return_value = "radio"
         toggle.is_checked.return_value = True
         control.get_attribute.return_value = "datetime-local"
@@ -121,8 +125,7 @@ class FixedMinuteStoreTests(unittest.TestCase):
             control.input_value.return_value = "2031-03-04T12:01"
             def click(*, trial=False):
                 if not trial:
-                    callback = page.expose_binding.call_args.args[1]
-                    callback({"page": page, "frame": page.main_frame}, "发布成功")
+                    notice.count.return_value = 1
             toggle.click.side_effect = click
             result = publisher._submit(page, stage, minute, {}, fixed_minute=True)
             self.assertEqual(result["platform_publish_at"], minute.isoformat())

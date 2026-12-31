@@ -3,7 +3,7 @@
 import unittest
 from unittest.mock import Mock
 
-from playwright.sync_api import TimeoutError
+from workbench.browser_driver import TimeoutError
 
 from tests import test_execution as fixture
 from workbench.douyin import DouyinPublisher

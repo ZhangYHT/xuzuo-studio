@@ -6,6 +6,7 @@ import json
 import re
 import time
 
+from workbench import browser_driver
 from workbench.publisher_types import PublicationPaused
 
 
@@ -49,7 +50,8 @@ class PublicationEditor:
                 pass
 
     def _send(self, session, method, parameters=None, *, timeout_ms=None):
-        return session.send(method, parameters, timeout=self.timeout_ms if timeout_ms is None else timeout_ms)
+        return browser_driver.cdp_send(session, method, parameters,
+                                       timeout_ms=self.timeout_ms if timeout_ms is None else timeout_ms)
 
     def _target_info(self, page, *, timeout_ms=None):
         with self._session(page) as session:

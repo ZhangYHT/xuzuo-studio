@@ -33,7 +33,7 @@ if native_candidate:
 python_license = Path(sys.base_prefix) / "LICENSE.txt"
 if python_license.is_file():
     resources.append((str(python_license), "licenses/python"))
-for package in ("pyinstaller", "playwright", "greenlet", "pyee", "av", "pillow"):
+for package in ("pyinstaller", "playwright", "patchright", "greenlet", "pyee", "av", "pillow"):
     try:
         installed = distribution(package)
     except PackageNotFoundError:
@@ -61,7 +61,7 @@ version_info = VSVersionInfo(
 analysis = Analysis(
     [str(project / "launcher.py")], pathex=[str(project)],
     binaries=[], datas=resources,
-    hiddenimports=["playwright.sync_api"],
+    hiddenimports=["playwright.sync_api", "patchright.sync_api"],
     hookspath=[], hooksconfig={}, runtime_hooks=[
         str(project / "packaging" / "native_release_rthook.py")
     ] if native_release else [],

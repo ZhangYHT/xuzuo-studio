@@ -299,9 +299,32 @@ class BrowserFixtureTests(unittest.TestCase):
         self.assertEqual(len(self.http.events), 1)
         self.assertEqual(self.http.events[0]["clicks"], 1)
 
-    def test_transient_toast_survives_redirect(self):
+    def test_music_list_is_scrolled_before_a_random_track_is_used(self):
+        result = self.run_publish(self.publisher("music-list"), snapshot=self.snapshot(music_category="卡点"))
+        event = self.http.events[0]
+        self.assertGreater(event["scrolls"], 0)
+        self.assertRegex(event["music"], r"^Fixture Beat [1-8]$")
+        self.assertEqual(result["selected_music"], {"name": event["music"], "category": "卡点"})
+
+    def test_category_from_the_more_menu_is_used(self):
+        result = self.run_publish(snapshot=self.snapshot(music_category="纯音乐"))
+        event = self.http.events[0]
+        self.assertEqual(event["category"], "纯音乐")
+        self.assertGreater(event["menu"], 0)
+        self.assertEqual(result["selected_music"]["category"], "纯音乐")
+        self.assertTrue(result["selected_music"]["name"])
+
+    def test_unknown_music_category_pauses_with_the_tabs_the_page_offers(self):
+        with self.assertRaises(PublicationPaused) as caught:
+            self.run_publish(snapshot=self.snapshot(music_category="不存在的分类"))
+        self.assertEqual(caught.exception.code, "music_category_missing")
+        self.assertIn("推荐", caught.exception.message)
+        self.assertEqual(self.http.events, [])
+
+    def test_transient_notice_or_redirect_confirms_submission(self):
         result = self.run_publish(self.publisher("transient"))
-        self.assertEqual(result["evidence"]["text"], "发布成功")
+        self.assertIn(result["evidence"]["kind"], {"success_toast", "editor_returned"})
+        self.assertTrue(result["evidence"]["text"])
         self.assertNotIn("url", result)
 
     def test_success_is_reported_once_without_an_unmanaged_confirmation_image(self):

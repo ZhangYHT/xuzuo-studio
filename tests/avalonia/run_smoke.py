@@ -120,7 +120,8 @@ def main(*, windows_layout=False, design=None, smoke=None):
                     args = ["--windows-layout", endpoint]
                 else:
                     args = [endpoint, str(fixture / "workbench.png"), str(source)]
-                return subprocess.run([*command, *args], timeout=120, check=False).returncode
+                return subprocess.run([*command, *args], timeout=120, check=False,
+                                      env={**os.environ, "XUZUO_WORKSPACE_TOKEN": server.workspace_token}).returncode
             finally:
                 server.shutdown()
                 worker.join(timeout=5)

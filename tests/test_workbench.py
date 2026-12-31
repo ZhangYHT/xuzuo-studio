@@ -135,7 +135,9 @@ class WorkbenchTests(unittest.TestCase):
             post("/api/receipts", {"task_id": task_id, "url": "https://www.douyin.com/video/123",
                                   "published_at": "2026-11-04T10:00:00+08:00", "status": "reviewing"})
             post("/api/receipts/upload", body, content_type="multipart/form-data; boundary=boundary", extra={"X-Task-Id": task_id})
-            with urllib.request.urlopen(base + "/api/receipts/export") as response:
+            export = urllib.request.Request(base + "/api/receipts/export",
+                                            headers={"X-Workspace-Token": server.workspace_token})
+            with urllib.request.urlopen(export) as response:
                 exported = response.read()
             with zipfile.ZipFile(io.BytesIO(exported)) as archive:
                 self.assertIn("发布回执.html", archive.namelist())

@@ -68,7 +68,7 @@ try {
     $pythonDirectory = Split-Path -Parent $Python
     $env:PATH = @($pythonDirectory, (Join-Path $pythonDirectory 'DLLs'),
         (Join-Path $env:SystemRoot 'System32'), $env:SystemRoot) -join [IO.Path]::PathSeparator
-    & $Python -c "import PyInstaller, playwright.sync_api; from PIL import _avif; print('PyInstaller', PyInstaller.__version__)"
+    & $Python -c "import PyInstaller, playwright.sync_api, patchright.sync_api; from PIL import _avif; print('PyInstaller', PyInstaller.__version__)"
     if ($LASTEXITCODE -ne 0) { throw '构建依赖缺失，请按 packaging/README.md 安装到 output/build-deps。' }
     if (-not $SkipTests) {
         Invoke-Acceptance 'test_launcher.py' '启动器回归测试失败'

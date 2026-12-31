@@ -7,6 +7,7 @@ import time
 from urllib.parse import quote, unquote, urlsplit
 from uuid import uuid4
 
+from workbench import browser_driver
 from workbench.publication import LOCAL_TIMEZONE
 from workbench.publisher_types import PublicationPaused
 
@@ -63,9 +64,9 @@ class DouyinEvidence:
         if output.suffix.lower() != ".png":
             raise PublicationPaused("evidence_output_invalid", "作品页截图需要保存为 PNG 文件")
         try:
-            from playwright.sync_api import Error, sync_playwright
+            from workbench.browser_driver import Error, sync_playwright
         except ImportError:
-            raise PublicationPaused("dependency_missing", "缺少 Playwright 截图依赖，请先安装项目发布依赖") from None
+            raise PublicationPaused("dependency_missing", browser_driver.dependency_message()) from None
 
         temporary = None
         with sync_playwright() as playwright:

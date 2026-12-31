@@ -60,6 +60,7 @@ class NativeQueueCatchUpTests(unittest.TestCase):
                     result = subprocess.run([*command, "--queue-catch-up-smoke",
                                              f"http://127.0.0.1:{server.server_port}"],
                                             capture_output=True, encoding="utf-8", timeout=40,
+                                            env={**os.environ, "XUZUO_WORKSPACE_TOKEN": server.workspace_token},
                                             creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                     action.assert_called_once()

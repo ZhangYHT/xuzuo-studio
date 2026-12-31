@@ -185,7 +185,8 @@ class HttpFailureLoggingTests(unittest.TestCase):
             first = connection.getresponse()
             self.assertEqual(first.status, 500)
             first.read()
-            connection.request("GET", "/api/generated-private-path")
+            connection.request("GET", "/api/generated-private-path", headers={
+                "X-Workspace-Token": self.server.workspace_token})
             second = connection.getresponse()
             self.assertEqual(second.status, 404)
             second.read()

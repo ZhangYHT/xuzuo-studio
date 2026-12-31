@@ -13,6 +13,7 @@ from unittest.mock import MagicMock, Mock, call, patch
 from workbench.douyin import DouyinPublisher
 from workbench.publisher_types import PublicationPaused
 from workbench.publication import LOCAL_TIMEZONE
+from tests import driver_fixture
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -106,25 +107,39 @@ class ZoneCaptionInputTests(unittest.TestCase):
         self.editor = Mock()
         self.publisher._caption_editor = Mock(return_value=self.editor)
 
+    @staticmethod
+    def typed_lines(editor):
+        """Rebuild the text typed between paragraph keys.
+
+        Typing happens in short human-like bursts, so the contract is the
+        resulting text per paragraph rather than one call per line.
+        """
+        lines, current = [], []
+        for name, args, _ in editor.method_calls:
+            if name == "press_sequentially":
+                current.append(args[0])
+            elif name == "press" and args and args[0] == "Enter":
+                lines.append("".join(current))
+                current = []
+        lines.append("".join(current))
+        return lines
+
     def test_rich_text_uses_real_paragraph_keys_without_altering_user_text(self):
         self.editor.evaluate.return_value = True
         self.publisher._caption_readback = Mock(return_value=("正文*原文\n\n#话题* ", True, []))
         self.publisher._fill(Mock(), "正文*原文\n\n#话题*", "")
-        self.assertEqual(self.editor.method_calls, [
-            call.evaluate("element => element.isContentEditable"),
-            call.press("ControlOrMeta+A"), call.press("Backspace"),
-            call.press_sequentially("正文*原文"), call.press("Enter"),
-            call.press_sequentially(""), call.press("Enter"),
-            call.press_sequentially("#话题*"), call.press("Space"),
-            call.press("Backspace"), call.press("Escape"),
+        self.assertEqual(self.typed_lines(self.editor), ["正文*原文", "", "#话题*"])
+        self.assertEqual(self.editor.press.call_args_list, [
+            call("ControlOrMeta+A"), call("Backspace"),
+            call("Enter"), call("Enter"),
+            call("Space"), call("Backspace"), call("Escape"),
         ])
         self.editor.fill.assert_not_called()
 
     def test_leading_trailing_empty_lines_and_crlf_are_preserved(self):
         self.editor.evaluate.return_value = True
         self.publisher._fill(Mock(), "\r\n正文\r\n", "")
-        self.assertEqual(self.editor.press_sequentially.call_args_list,
-                         [call(""), call("正文"), call("")])
+        self.assertEqual(self.typed_lines(self.editor), ["", "正文", ""])
         self.assertEqual(self.editor.press.call_args_list, [
             call("ControlOrMeta+A"), call("Backspace"),
             call("Enter"), call("Enter"), call("Escape"),
@@ -133,7 +148,7 @@ class ZoneCaptionInputTests(unittest.TestCase):
     def test_empty_rich_text_clears_previous_content(self):
         self.editor.evaluate.return_value = True
         self.publisher._fill(Mock(), "", "")
-        self.editor.press_sequentially.assert_called_once_with("")
+        self.assertEqual(self.typed_lines(self.editor), [""])
         self.assertEqual(self.editor.press.call_args_list, [
             call("ControlOrMeta+A"), call("Backspace"), call("Escape"),
         ])
@@ -221,7 +236,7 @@ class CaptionPreviewTests(unittest.TestCase):
         playwright = MagicMock()
         playwright.__enter__.return_value.chromium.launch_persistent_context.return_value = context
         fake_api = SimpleNamespace(Error=RuntimeError, TimeoutError=TimeoutError, sync_playwright=lambda: playwright)
-        with patch.dict(sys.modules, {"playwright.sync_api": fake_api}), \
+        with patch.dict(sys.modules, {driver_fixture.SYNC_API: fake_api}), \
                 patch("workbench.douyin.time.monotonic", side_effect=[0, 1]):
             result = publisher.publish(snapshot, account_id="fixture", expected_identity={})
 
@@ -249,7 +264,7 @@ class CaptionPreviewTests(unittest.TestCase):
         playwright = MagicMock()
         playwright.__enter__.return_value.chromium.launch_persistent_context.return_value = context
         fake_api = SimpleNamespace(Error=RuntimeError, TimeoutError=TimeoutError, sync_playwright=lambda: playwright)
-        with patch.dict(sys.modules, {"playwright.sync_api": fake_api}), \
+        with patch.dict(sys.modules, {driver_fixture.SYNC_API: fake_api}), \
                 patch("workbench.douyin.time.monotonic", side_effect=[0, 1]), \
                 self.assertLogs("xuzuo.publisher", level="WARNING") as logs:
             result = publisher.publish(snapshot, account_id="fixture", expected_identity={})
@@ -388,7 +403,7 @@ class SchedulingBoundaryTests(unittest.TestCase):
 
         publication = {"mode": "immediate"} if choices is None else {"mode": "platform_scheduled", "date": self.initial.date().isoformat()}
         snapshot = {"kind": "image", "assets": [{"path": str(Path(__file__).resolve())}], "publication": publication}
-        with patch.dict(sys.modules, {"playwright.sync_api": self.api}), patch("workbench.douyin.datetime", Clock):
+        with patch.dict(sys.modules, {driver_fixture.SYNC_API: self.api}), patch("workbench.douyin.datetime", Clock):
             return self.publisher.publish(snapshot, account_id="fixture", expected_identity={"handle": "fixture"},
                                           platform_publish_at=self.initial.isoformat() if choices is not None else None, on_stage=stage)
 

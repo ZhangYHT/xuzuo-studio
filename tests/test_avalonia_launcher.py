@@ -241,11 +241,12 @@ class AvaloniaLauncherTests(unittest.TestCase):
                 self.assertEqual(started.get("event"), "ready", started)
                 self.assertEqual(next_event(), {"event": "desktop_ready"})
                 self.assertEqual(set(started), {"event", "url", "version", "pid"})
-                with urlopen(started["url"] + "/api/v4/overview", timeout=5) as response:
+                token = (workspace / ".runtime" / "workspace-token").read_text(encoding="utf-8").strip()
+                auth = {"X-Workspace-Token": token}
+                with urlopen(Request(started["url"] + "/api/v4/overview", headers=auth), timeout=5) as response:
                     overview = json.load(response)
                 self.assertEqual((overview["works"], overview["accounts"]), (1, 1))
-                with urlopen(started["url"] + "/api/v4/workspace", timeout=5) as response:
-                    headers = {"X-Workspace-Token": json.load(response)["workspace_token"], "Content-Type": "application/json"}
+                headers = {**auth, "Content-Type": "application/json"}
                 for route, payload, code in (
                     ("/api/v2/executor", {"enabled": True}, "queue_selection_required"),
                     ("/api/v2/receipts", {"task_id": plan["id"], "submitted_at": store.clock().isoformat()}, "verified_receipt_required"),

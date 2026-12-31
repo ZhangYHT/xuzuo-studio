@@ -15,6 +15,7 @@ from workbench.browser import BrowserManager
 from workbench.channels import ChannelRegistry
 from workbench.evidence_worker import EvidenceWorker
 from workbench.execution import ExecutionWorker
+from tests import driver_fixture
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -157,7 +158,7 @@ class BrowserAffinityTests(unittest.TestCase):
         with patch.object(self.manager, "execution_endpoint", return_value="http://127.0.0.1:12345"), \
                 patch.object(self.manager, "launch_spec") as resolve, \
                 patch("workbench.browser.subprocess.Popen") as launch, \
-                patch.dict(sys.modules, {"playwright.sync_api": module}):
+                patch.dict(sys.modules, {driver_fixture.SYNC_API: module}):
             self.manager.open(self.account_id, "msedge")
         resolve.assert_not_called()
         launch.assert_not_called()
@@ -258,7 +259,7 @@ class BrowserAffinityTests(unittest.TestCase):
                 patch("workbench.browser.HTTPConnection", return_value=connection), \
                 patch.object(self.manager, "launch_spec") as resolve, \
                 patch("workbench.browser.subprocess.Popen") as launch, \
-                patch.dict(sys.modules, {"playwright.sync_api": module}):
+                patch.dict(sys.modules, {driver_fixture.SYNC_API: module}):
             self.manager.open(self.account_id)
         resolve.assert_not_called()
         launch.assert_not_called()
@@ -309,7 +310,7 @@ class BrowserAffinityTests(unittest.TestCase):
             with patch.object(self.manager, "endpoint", return_value=endpoint):
                 self.assertTrue(self.manager.status(self.account_id))
             with patch.object(self.manager, "endpoint", side_effect=[endpoint, None]), \
-                    patch.dict(sys.modules, {"playwright.sync_api": module}):
+                    patch.dict(sys.modules, {driver_fixture.SYNC_API: module}):
                 self.assertTrue(self.manager.close(self.account_id))
         browser.new_browser_cdp_session.return_value.send.assert_called_once_with("Browser.close")
 

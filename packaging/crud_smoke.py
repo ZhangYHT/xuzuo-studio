@@ -37,12 +37,12 @@ RESOURCES = {"accounts": "accounts", "works": "drafts", "publication-plans": "ta
 
 
 class PackagedApi:
-    def __init__(self, url):
+    def __init__(self, url, token=None):
         parsed = urlsplit(url)
         if parsed.scheme != "http" or parsed.hostname != "127.0.0.1" or not parsed.port:
             raise RuntimeError("Packaged test escaped loopback")
         self.port = parsed.port
-        self._token = ""
+        self._token = token or ""
         state = self.state()
         assert state.get("executor", {}).get("enabled") is False
 
@@ -68,7 +68,9 @@ class PackagedApi:
 
     def state(self):
         state = self.call("/api/state", method="GET")
-        self._token = state.pop("workspace_token")
+        token = state.pop("workspace_token", None)
+        if token and not self._token:
+            self._token = token
         return state
 
     def item(self, resource, identifier, *, trashed=False):
@@ -141,7 +143,10 @@ class RunningPackage:
                 instance = self._owned_instance()
                 if instance:
                     assert instance["version"] == self.expected_version
-                    return PackagedApi(instance["url"])
+                    token = None
+                    if self.expected_version == VERSION:
+                        token = (self.directory / ".runtime" / "workspace-token").read_text(encoding="utf-8").strip()
+                    return PackagedApi(instance["url"], token)
                 time.sleep(0.1)
             raise RuntimeError("Packaged API did not become ready")
         except BaseException:

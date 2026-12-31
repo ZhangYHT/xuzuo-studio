@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-from playwright.sync_api import Error, TimeoutError
+from workbench.browser_driver import Error, TimeoutError
 
 from tests import test_music_search_resume as search_fixture
 from workbench.douyin import DouyinPublisher

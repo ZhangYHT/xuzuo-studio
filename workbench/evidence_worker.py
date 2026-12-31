@@ -1,11 +1,11 @@
 """Complete receipt screenshots without invoking any publication operation."""
 
-import importlib.util
 from pathlib import Path
 import re
 import threading
 from uuid import uuid4
 
+from workbench import browser_driver
 from workbench.errors import DomainError
 from workbench.publisher_types import PublicationPaused
 
@@ -56,7 +56,7 @@ class EvidenceWorker:
     def _run(self):
         while not self.stop_event.is_set():
             try:
-                if self.factory is not None or importlib.util.find_spec("playwright") is not None:
+                if self.factory is not None or browser_driver.available():
                     self.tick()
             except Exception:
                 self.last_error = CAPTURE_LOOP_ERROR

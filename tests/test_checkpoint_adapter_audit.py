@@ -14,6 +14,7 @@ from workbench.douyin import DouyinPublisher
 from workbench.execution import ExecutionWorker
 from workbench.publisher_types import PublicationPaused, SubmissionUncertain
 from workbench.store import now
+from tests import driver_fixture
 
 
 class GeneratedPlaywrightError(Exception):
@@ -97,7 +98,7 @@ class CheckpointAdapterAuditTests(unittest.TestCase):
 
     def publish(self, **options):
         options.setdefault("on_stage", self.stages.append)
-        with patch.dict(sys.modules, {"playwright.sync_api": self.module}), \
+        with patch.dict(sys.modules, {driver_fixture.SYNC_API: self.module}), \
                 patch("workbench.publication_editor.PublicationEditor", return_value=self.editor):
             return self.publisher.publish(self.snapshot, account_id="generated-account",
                                           expected_identity={"handle": "generated-handle"},
@@ -455,7 +456,7 @@ class CheckpointAdapterAuditTests(unittest.TestCase):
             return {"name": "生成音乐"}
 
         self.publisher._music.side_effect = cancel_in_music
-        with patch.dict(sys.modules, {"playwright.sync_api": self.module}), \
+        with patch.dict(sys.modules, {driver_fixture.SYNC_API: self.module}), \
                 patch("workbench.publication_editor.PublicationEditor", return_value=self.editor), \
                 patch("workbench.douyin.DouyinPublisher", return_value=self.publisher):
             self.assertTrue(worker.tick())

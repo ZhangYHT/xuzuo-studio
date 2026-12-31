@@ -37,6 +37,8 @@ internal sealed partial class WorkEditorViewModel : ObservableObject, IDisposabl
     public bool HasAssets => Assets is not null;
     public bool ReadOnly { get; }
     public bool UsesOriginalAudio { get; }
+    // Fixed at open time so re-binding cannot drop the current selection.
+    public string[] MusicCategories { get; }
     public string Caption => ReadOnly ? "作品详情" : "编辑作品";
     public bool CanClose => !Saving;
     public event Action<bool>? Close;
@@ -48,6 +50,7 @@ internal sealed partial class WorkEditorViewModel : ObservableObject, IDisposabl
         body = work.Body ?? "";
         tags = string.Join(Environment.NewLine, work.Tags ?? []);
         musicCategory = work.MusicCategory ?? "卡点";
+        MusicCategories = MusicCatalog.With(musicCategory);
         Context = context;
         ReadOnly = readOnly;
         UsesOriginalAudio = work.Kind == "video";

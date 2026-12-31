@@ -13,8 +13,9 @@ from workbench.channels import ChannelRegistry
 from workbench.douyin import DouyinPublisher
 from workbench.errors import DomainError
 from workbench.execution import ExecutionWorker
-from workbench.execution_monitor import ExecutionMonitor, MAX_FRAME_BYTES
+from workbench.execution_monitor import ExecutionMonitor, MAX_FRAME_BYTES, PUBLICATION_BUDGET_SECONDS
 from workbench.publisher_types import PublicationPaused
+from tests import driver_fixture
 
 
 def plan(number="1"):
@@ -92,6 +93,18 @@ class ExecutionMonitorTests(unittest.TestCase):
         self.assertEqual(len(state["events"]), 40)
         state["events"][0]["phase"] = "modified-by-caller"
         self.assertNotEqual(monitor.state()["events"][0]["phase"], "modified-by-caller")
+
+    def test_observed_progress_extends_the_watchdog_without_a_total_time_cap(self):
+        current = 0
+        monitor, current_plan = ExecutionMonitor(clock=lambda: current), plan("7")
+        monitor.begin(current_plan)
+        current += PUBLICATION_BUDGET_SECONDS - 1
+        self.assertEqual(monitor.watchdog(current_plan["attempt_id"]), "")
+        self.assertTrue(monitor.activity(current_plan["attempt_id"]))
+        current += PUBLICATION_BUDGET_SECONDS - 1
+        self.assertEqual(monitor.watchdog(current_plan["attempt_id"]), "")
+        current += 2
+        self.assertTrue(monitor.watchdog(current_plan["attempt_id"]))
 
     def test_concurrent_tick_on_one_worker_does_not_claim_a_second_plan(self):
         store = Mock()
@@ -219,7 +232,7 @@ class PublisherFeedbackTests(unittest.TestCase):
         publisher._confirm_copy = Mock()
         publisher._preview = Mock(side_effect=lambda page: order.append("preview"))
         publisher._submit = submit
-        with patch.dict("sys.modules", {"playwright.sync_api": module}):
+        with patch.dict("sys.modules", {driver_fixture.SYNC_API: module}):
             publisher.publish({"kind": "image", "assets": []}, account_id="generated-account",
                               expected_identity={"handle": "simulation"}, on_stage=order.append)
         self.assertEqual(order, ["submitting", "click"])

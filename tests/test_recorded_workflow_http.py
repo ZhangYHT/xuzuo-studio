@@ -28,7 +28,7 @@ class RecordedWorkflowHTTPTests(unittest.TestCase):
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
         self.base = f"http://127.0.0.1:{self.server.server_port}"
-        self.token = self.state()["workspace_token"]
+        self.token = self.server.workspace_token
 
     def tearDown(self):
         self.server.shutdown()

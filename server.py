@@ -9,6 +9,7 @@ import socket
 import sqlite3
 import sys
 import threading
+import time
 from uuid import uuid4
 from email import policy
 from email.parser import BytesParser
@@ -21,9 +22,10 @@ from workbench.media import IMAGE_EXTENSIONS, MAX_UPLOAD, MEDIA_MIME_TYPES, Medi
 from workbench.store import DomainError, Store, public_login_activity, saved_login_activity
 from workbench.account_login import AccountLoginManager
 from workbench.account_avatar import avatar_bytes
-from workbench import native_arrangements, trash_catalog
+from workbench import browser_driver, native_arrangements, trash_catalog
+from workbench.import_progress import ImportProgressRegistry
 from workbench.integration import parse_event_page
-from workbench.publication import scheduling_window
+from workbench.publication import MUSIC_CATEGORIES, scheduling_window
 from workbench.publication_queue import arrangement_restrictions, parse_query as parse_queue_query, require_rejection_target
 from workbench.tabular import read_title_mapping
 from workbench.version import VERSION
@@ -35,8 +37,11 @@ HTTP_EXCEPTION_NAMES = frozenset({
     "UnicodeEncodeError", "JSONDecodeError", "RuntimeError", "OSError", "TimeoutError",
     "PermissionError", "FileNotFoundError", "OperationalError", "IntegrityError", "DatabaseError",
 })
-if not getattr(sys, "frozen", False) and (ROOT / "output/publisher-deps/playwright").is_dir():
-    sys.path.insert(0, str(ROOT / "output/publisher-deps"))
+LEGACY_UPLOAD_SLOTS = threading.BoundedSemaphore(2)
+if not getattr(sys, "frozen", False):
+    _dependencies = ROOT / "output/publisher-deps"
+    if _dependencies.is_dir() and any((_dependencies / name).is_dir() for name in browser_driver.SUPPORTED_DRIVERS):
+        sys.path.insert(0, str(_dependencies))
 
 
 class WorkbenchServer(ThreadingHTTPServer):
@@ -62,6 +67,7 @@ class WorkbenchServer(ThreadingHTTPServer):
         self.browsers = BrowserManager(directory)
         self.account_logins = AccountLoginManager(self.store, self.browsers, probe_factory=login_probe_factory)
         self.workspace_token = secrets.token_urlsafe(32)
+        self.import_progress = ImportProgressRegistry()
         self.native_host = native_host
         # Standalone fixtures can drive the store directly. The launcher sets
         # the actual desktop dispatch policy before publishing the instance.
@@ -183,7 +189,6 @@ class WorkbenchServer(ThreadingHTTPServer):
             receipt["delivery_source"] = "manual" if receipt.get("source") == "manual" else receipt.get("source", "unknown")
         if resource is not None:
             return state
-        state["workspace_token"] = self.workspace_token
         state["state_cursor"] = cursor
         state["browser_available"] = bool(self.browsers.executable())
         if self.worker.factory is not None:
@@ -298,6 +303,10 @@ class Handler(BaseHTTPRequestHandler):
         content_type = self.headers.get("Content-Type", "")
         if not content_type.startswith("multipart/form-data;") or "boundary=" not in content_type:
             raise ValueError("请重新选择上传文件")
+        if not getattr(self, "_upload_slot", False):
+            if not LEGACY_UPLOAD_SLOTS.acquire(timeout=2):
+                raise DomainError("同时进行的上传较多，请稍后重试", "upload_busy", 429)
+            self._upload_slot = True
         message = BytesParser(policy=policy.default).parsebytes(
             f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n".encode() + self.read_body())
         uploads = []
@@ -320,16 +329,37 @@ class Handler(BaseHTTPRequestHandler):
             raise DomainError("每批文件总大小请控制在 250 MB 以内")
         return uploads
 
+    def finish(self):
+        try:
+            super().finish()
+        finally:
+            if getattr(self, "_upload_slot", False):
+                self._upload_slot = False
+                LEGACY_UPLOAD_SLOTS.release()
+
     def do_GET(self):
         try:
             self.local_request()
             path = unquote(urlsplit(self.path).path)
+            if path != "/api/health" and not secrets.compare_digest(
+                    self.headers.get("X-Workspace-Token", ""), self.server.workspace_token):
+                return self.reply(403, {"error": "工作台连接已更新，请刷新后读取"})
+            if path == "/api/v2/imports/local/progress":
+                key = parse_qs(urlsplit(self.path).query).get("key", [""])[0]
+                if not re.fullmatch(r"[A-Za-z0-9_-]{1,160}", key):
+                    raise ValueError("导入标识无效")
+                snapshot = self.server.import_progress.snapshot(key)
+                return self.reply(200, {"active": snapshot is not None, **(snapshot or {})},
+                                  headers={"Cache-Control": "no-store"})
+            if path == "/api/v4/music-categories":
+                return self.reply(200, {"categories": list(MUSIC_CATEGORIES)}, headers={"Cache-Control": "no-store"})
             if path == "/api/health":
                 return self.reply(200, {"service": "XuzuoStudio", "version": VERSION,
-                                        "instance_id": self.server.instance_id}, headers={"Cache-Control": "no-store"})
+                                        "instance_id": self.server.instance_id, "driver": browser_driver.describe()},
+                                  headers={"Cache-Control": "no-store"})
             if path == "/api/v4/workspace":
                 return self.reply(200, {"service": "XuzuoStudio", "version": VERSION,
-                                        "instance_id": self.server.instance_id, "workspace_token": self.server.workspace_token},
+                                        "instance_id": self.server.instance_id},
                                   headers={"Cache-Control": "no-store"})
             if path == "/api/v4/overview":
                 cursor = self.server.state_cursor()
@@ -653,6 +683,62 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     self.server.require_dispatch()
             return self.reply(200, {"ok": True, **store.create_batch(data, strict_targets=path.startswith("/api/v3/"))})
+        if path == "/api/v2/imports/local/cancel":
+            self._failure_operation = "import_preview"
+            data = self.read_json()
+            key = data.get("key")
+            if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,160}", key):
+                raise DomainError("导入标识无效", field="key")
+            return self.reply(200, {"ok": True, "cancelled": self.server.import_progress.cancel(key)})
+        if path == "/api/v2/imports/local":
+            self._failure_operation = "import_preview"
+            started = time.monotonic()
+            data = self.read_json()
+            files = data.get("files")
+            if not isinstance(files, list) or not files:
+                raise DomainError("请选择要导入的素材", "import_files_invalid")
+            uploads, origins = [], []
+            total_bytes = 0
+            for entry in files:
+                name = entry.get("name") if isinstance(entry, dict) else None
+                source = entry.get("path") if isinstance(entry, dict) else None
+                if not isinstance(name, str) or not name or not isinstance(source, str) or not source:
+                    raise DomainError("导入文件格式有误，请重新选择素材", "import_files_invalid")
+                candidate = Path(source)
+                try:
+                    resolved = candidate.resolve(strict=True)
+                except (OSError, ValueError):
+                    raise DomainError("所选素材不存在或无法读取，请重新选择", "import_source_missing", 409) from None
+                if not candidate.is_absolute() or candidate.is_symlink() or not resolved.is_file():
+                    raise DomainError("所选素材不是可读取的本机文件", "import_source_invalid", 409)
+                total_bytes += resolved.stat().st_size
+                uploads.append((name, str(resolved)))
+                origins.append(str(candidate).replace("\\", "/"))
+            key = self.headers.get("X-Import-Key")
+            if key is not None and not re.fullmatch(r"[A-Za-z0-9_-]{1,160}", key):
+                raise DomainError("导入请求标识无效", field="import_key")
+            try:
+                progress = self.server.import_progress
+                if key is not None:
+                    progress.begin(key, len(uploads), total_bytes)
+                def stage():
+                    return media.preview_import(
+                        uploads, grouping="file", origins=origins,
+                        resolve_folders=store.preview_import_roots, bounded=False,
+                        progress=(lambda files=0, count=0: progress.advance(key, files, count)) if key else None,
+                        should_cancel=(lambda: progress.cancelled(key)) if key else None)
+                result = store.create_import_preview(uploads, key, stage, media.discard_import, origins=origins)
+                try:
+                    preview = media.get_preview(result["id"])
+                except ValueError:
+                    raise DomainError("这次导入已结束或过期，请重新选择素材", "import_closed", 409) from None
+                logging.getLogger("xuzuo.launcher.http").info(
+                    "Local import preview ready files=%d bytes=%d duration_ms=%d",
+                    len(uploads), total_bytes, int((time.monotonic() - started) * 1000))
+                return self.reply(200, preview)
+            finally:
+                if key is not None:
+                    self.server.import_progress.finish(key)
         if path in {"/api/v2/imports", "/api/imports/preview"}:
             self._failure_operation = "import_preview"
             origins = []
@@ -678,11 +764,15 @@ class Handler(BaseHTTPRequestHandler):
             if action == "discard":
                 media.discard_import(preview_id)
             else:
+                started = time.monotonic()
                 with media.transaction():
                     groups = data.get("groups")
                     destination = {"folder_id": data["folder_id"]} if "folder_id" in data else {}
                     result.update(store.commit_import(preview_id, groups, None, data.get("categories"),
                                                       media=media, choices=data.get("choices"), **destination))
+                logging.getLogger("xuzuo.launcher.http").info(
+                    "Import commit created=%s duration_ms=%d",
+                    result.get("created"), int((time.monotonic() - started) * 1000))
             return self.reply(200, result)
         if path in {"/api/v2/title-mappings", "/api/v2/tabular"}:
             uploads = self.uploads()

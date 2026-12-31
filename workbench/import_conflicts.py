@@ -60,8 +60,8 @@ def initialize_sources(db):
 def resolve_import(store, db, manifest, groups, choices):
     files = {item["id"]: item for item in manifest["files"]}
     groups = manifest["groups"] if groups is None else groups
-    if not isinstance(groups, list) or not 1 <= len(groups) <= 500 or not all(isinstance(g, dict) for g in groups):
-        raise DomainError("至少保留一组作品，最多 500 组")
+    if not isinstance(groups, list) or not groups or not all(isinstance(g, dict) for g in groups):
+        raise DomainError("至少保留一组作品")
     if not isinstance(choices, dict):
         raise DomainError("请重新选择需要替换或跳过的素材")
     selected, actions, conflicts, seen_sources = set(), [], {}, set()
